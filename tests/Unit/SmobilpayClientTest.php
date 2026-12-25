@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Maviance\Smobilpay\Tests\Unit;
 
+use Http\Mock\Client as MockHttpClient;
 use Maviance\Smobilpay\Api\AccountValidationApi;
 use Maviance\Smobilpay\Api\ConfirmApi;
 use Maviance\Smobilpay\Api\InitiateApi;
@@ -14,8 +15,11 @@ use Maviance\Smobilpay\Exception\SmobilpayConfigException;
 use Maviance\Smobilpay\SmobilpayClient;
 use Maviance\Smobilpay\SmobilpayConfig;
 use Nyholm\Psr7\Factory\Psr17Factory;
+use Nyholm\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Client\ClientInterface;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\Cache\Psr16Cache;
 
 final class SmobilpayClientTest extends TestCase
 {
@@ -54,6 +58,27 @@ final class SmobilpayClientTest extends TestCase
         self::assertSame($client->masterdata(), $client->masterdata());
         self::assertSame($client->verify(), $client->verify());
         self::assertSame($client->tokens(), $client->tokens());
+    }
+
+    public function testDebugOutputContainsNoCredentials(): void
+    {
+        $config = (new SmobilpayConfig(
+            baseUrl: 'https://api.example.invalid',
+            publicKey: 'pk',
+            secretKey: 'my-secret-key',
+        ))->withTokenCache(new Psr16Cache(new ArrayAdapter()));
+        $http = new MockHttpClient();
+        $http->addResponse(new Response(200, [], '{"access_token":"my-bearer","expires_in":3600}'));
+        $factory = new Psr17Factory();
+        $client = SmobilpayClient::create($config, $http, $factory, $factory);
+        self::assertSame('my-bearer', $client->tokens()->accessToken());
+
+        foreach ([$client, $client->config(), $client->tokens()] as $object) {
+            $output = print_r($object, true) . json_encode($object);
+            self::assertStringNotContainsString('my-secret-key', $output);
+            self::assertStringNotContainsString(base64_encode('pk:my-secret-key'), $output);
+            self::assertStringNotContainsString('my-bearer', $output);
+        }
     }
 
     public function testFromConfigSucceedsWhenHttpAttachedToConfig(): void

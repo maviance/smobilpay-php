@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Maviance\Smobilpay;
 
 use DateInterval;
+use JsonSerializable;
+use LogicException;
 use Maviance\Smobilpay\Exception\SmobilpayConfigException;
 use Psr\Clock\ClockInterface;
 use Psr\Http\Client\ClientInterface;
@@ -12,6 +14,7 @@ use Psr\Http\Message\RequestFactoryInterface;
 use Psr\Http\Message\StreamFactoryInterface;
 use Psr\Log\LoggerInterface;
 use Psr\SimpleCache\CacheInterface;
+use SensitiveParameter;
 
 /**
  * Immutable configuration for a {@see SmobilpayClient}.
@@ -32,9 +35,10 @@ use Psr\SimpleCache\CacheInterface;
  * ```
  *
  * Returns a new instance from any `with*()` method — config is fully
- * immutable.
+ * immutable. The secret key is masked in `var_dump()`, `print_r()` and
+ * `json_encode()`, and `serialize()` throws.
  */
-final readonly class SmobilpayConfig
+final readonly class SmobilpayConfig implements JsonSerializable
 {
     /** Default value sent as the `x-api-version` header on every secured request. */
     public const DEFAULT_API_VERSION = '3.0.0';
@@ -48,6 +52,7 @@ final readonly class SmobilpayConfig
     public function __construct(
         public string $baseUrl,
         public string $publicKey,
+        #[SensitiveParameter]
         public string $secretKey,
         public string $apiVersion = self::DEFAULT_API_VERSION,
         public int $requestTimeoutSeconds = self::DEFAULT_REQUEST_TIMEOUT_SECONDS,
@@ -95,6 +100,36 @@ final readonly class SmobilpayConfig
                 $tokenRefreshSkewSeconds,
             ));
         }
+    }
+
+    /**
+     * Masks the secret key and names injected objects by class only, because
+     * an HTTP client or a token cache can hold credentials of its own.
+     *
+     * @return array<string, mixed>
+     */
+    public function __debugInfo(): array
+    {
+        return ['secretKey' => '***'] + array_map(
+            static fn (mixed $value): mixed => \is_object($value) ? $value::class : $value,
+            get_object_vars($this),
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function jsonSerialize(): array
+    {
+        return $this->__debugInfo();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function __serialize(): array
+    {
+        throw new LogicException('SmobilpayConfig holds the secret key and cannot be serialized');
     }
 
     public function tokenRefreshSkewInterval(): DateInterval

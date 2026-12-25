@@ -47,7 +47,7 @@ use Throwable;
  *                        network). Useful as a self-documenting demo.
  *                        Opt-in collects are replayed against
  *                        `collect-response.json` + `verifytx.json`.
- *  - `--strip-volatile`  Scrub timestamp / JWT-prefix / UUID / PTN lines
+ *  - `--strip-volatile`  Scrub timestamp / UUID / PTN lines
  *                        from the output so the result is reproducible
  *                        across runs.
  *
@@ -164,8 +164,6 @@ final class SmokeTest
                 throw new RuntimeException('refresh returned empty token');
             }
             $client->verify()->ping();
-            $this->detail('first  bearer prefix: ' . $this->jwtPrefix($first) . '...');
-            $this->detail('forced bearer prefix: ' . $this->jwtPrefix($forced) . '...');
             $this->detail('identical: ' . ($first === $forced ? 'true' : 'false'));
         });
     }
@@ -873,7 +871,7 @@ final class SmokeTest
 
     /**
      * Volatile-field scrubber for reproducible output. Strips server
-     * times, bearer JWT prefixes, UUIDs, PTNs, and timestamp fields.
+     * times, UUIDs, PTNs, and timestamp fields.
      */
     private function stripVolatileFields(string $line): string
     {
@@ -882,7 +880,6 @@ final class SmokeTest
             '/\d{4}-\d{2}-\d{2}/' => '<DATE>',
             '/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i' => '<UUID>',
             '/PTN-[A-Za-z0-9]+/' => '<PTN>',
-            '/(bearer prefix: )[A-Za-z0-9._-]+/i' => '$1<JWT>',
         ];
 
         return preg_replace(array_keys($patterns), array_values($patterns), $line) ?? $line;
@@ -900,11 +897,6 @@ final class SmokeTest
         }
 
         return substr($key, 0, 4) . '...' . substr($key, -2);
-    }
-
-    private function jwtPrefix(string $jwt): string
-    {
-        return substr($jwt, 0, 12);
     }
 
     /**
@@ -1054,7 +1046,7 @@ final class SmokeTest
             FLAGS
               --offline         Replay fixture JSON instead of hitting the network. Useful as
                                 a self-documenting demo and to smoke-test the harness itself.
-              --strip-volatile  Scrub timestamps, JWT prefixes, UUIDs and PTNs from detail
+              --strip-volatile  Scrub timestamps, UUIDs and PTNs from detail
                                 lines so the output is reproducible across runs.
 
             EXIT CODES

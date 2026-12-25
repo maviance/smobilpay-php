@@ -58,6 +58,16 @@ final class OAuth2TokenManager
     }
 
     /**
+     * Leaves out the HTTP client and the PSR-16 cache, which can hold the bearer.
+     *
+     * @return array<string, mixed>
+     */
+    public function __debugInfo(): array
+    {
+        return ['config' => $this->config, 'current' => $this->current];
+    }
+
+    /**
      * Returns a valid bearer token, minting one if the cache is empty or
      * the cached token is within `tokenRefreshSkew` of expiry.
      */

@@ -6,6 +6,7 @@ namespace Maviance\Smobilpay\Tests\Unit;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use LogicException;
 use Maviance\Smobilpay\Exception\SmobilpayConfigException;
 use Maviance\Smobilpay\Http\SystemClock;
 use Maviance\Smobilpay\SmobilpayConfig;
@@ -95,6 +96,38 @@ final class SmobilpayConfigTest extends TestCase
     public function testValidBaseUrlAccepted(string $baseUrl): void
     {
         self::assertSame($baseUrl, (new SmobilpayConfig(baseUrl: $baseUrl, publicKey: 'pk', secretKey: 'sk'))->baseUrl);
+    }
+
+    public function testSecretKeyIsMaskedInDebugOutputAndSerialization(): void
+    {
+        $cfg = new SmobilpayConfig(
+            baseUrl: 'https://api.example.invalid',
+            publicKey: 'pk',
+            secretKey: 'my-secret-key',
+        );
+
+        self::assertStringNotContainsString('my-secret-key', print_r($cfg, true));
+        self::assertStringNotContainsString('my-secret-key', (string) json_encode($cfg));
+        self::assertStringContainsString('https://api.example.invalid', print_r($cfg, true));
+        self::assertSame('my-secret-key', $cfg->secretKey);
+
+        $this->expectException(LogicException::class);
+        serialize($cfg);
+    }
+
+    public function testSecretKeyIsHiddenFromStackTraces(): void
+    {
+        $ignoreArgs = (string) ini_set('zend.exception_ignore_args', '0');
+        try {
+            new SmobilpayConfig(baseUrl: 'ftp://api.example.invalid', publicKey: 'pk', secretKey: 'my-secret-key');
+            self::fail('Expected SmobilpayConfigException');
+        } catch (SmobilpayConfigException $e) {
+            $args = print_r($e->getTrace()[0]['args'] ?? [], true);
+            self::assertStringContainsString('ftp://api.example.invalid', $args);
+            self::assertStringNotContainsString('my-secret-key', $args);
+        } finally {
+            ini_set('zend.exception_ignore_args', $ignoreArgs);
+        }
     }
 
     public function testEmptyPublicKeyRejected(): void

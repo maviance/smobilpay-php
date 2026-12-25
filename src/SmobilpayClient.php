@@ -83,6 +83,16 @@ final class SmobilpayClient
     }
 
     /**
+     * Shows only the masked config: the HTTP client can hold credentials.
+     *
+     * @return array<string, mixed>
+     */
+    public function __debugInfo(): array
+    {
+        return ['config' => $this->config];
+    }
+
+    /**
      * Convenience constructor when PSR-18 + PSR-17 are already attached to
      * the config via {@see SmobilpayConfig::withHttp()} or constructor
      * arguments. Throws if none were supplied.
