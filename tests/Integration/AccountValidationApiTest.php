@@ -6,8 +6,11 @@ namespace Maviance\Smobilpay\Tests\Integration;
 
 use Maviance\Smobilpay\Exception\SmobilpayApiException;
 use Maviance\Smobilpay\Exception\SmobilpayConfigException;
+use Maviance\Smobilpay\Exception\SmobilpayParseException;
 use Maviance\Smobilpay\Model\CustomerAccount;
 use Maviance\Smobilpay\Model\CustomerAccount\Status;
+use Nyholm\Psr7\Response;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 final class AccountValidationApiTest extends ApiTestCase
 {
@@ -30,6 +33,37 @@ final class AccountValidationApiTest extends ApiTestCase
         $this->http->addResponse($this->jsonFixture(200, 'verify-false.json'));
         $ok = $this->client->accountValidation()->verifyServiceNumber('ENEO', 1234, '01234567');
         self::assertFalse($ok);
+    }
+
+    public function testVerifyServiceNumberAcceptsBooleanStrings(): void
+    {
+        $this->http->addResponse(new Response(200, [], '"true"'));
+        $this->http->addResponse(new Response(200, [], '"false"'));
+        self::assertTrue($this->client->accountValidation()->verifyServiceNumber('ENEO', 1234, '01234567'));
+        self::assertFalse($this->client->accountValidation()->verifyServiceNumber('ENEO', 1234, '01234567'));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function bodiesThatAreNotABoolean(): array
+    {
+        return [
+            'empty'  => [''],
+            'null'   => ['null'],
+            'number' => ['1'],
+            'text'   => ['"yes"'],
+            'object' => ['{"valid":true}'],
+            'html'   => ['<html>maintenance</html>'],
+        ];
+    }
+
+    #[DataProvider('bodiesThatAreNotABoolean')]
+    public function testVerifyServiceNumberRejectsAnythingElse(string $body): void
+    {
+        $this->http->addResponse(new Response(200, [], $body));
+        $this->expectException(SmobilpayParseException::class);
+        $this->client->accountValidation()->verifyServiceNumber('ENEO', 1234, '01234567');
     }
 
     public function testVerifyEmptyMerchantRejectedClientSide(): void

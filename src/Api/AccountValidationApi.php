@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Maviance\Smobilpay\Api;
 
 use Maviance\Smobilpay\Exception\SmobilpayConfigException;
+use Maviance\Smobilpay\Exception\SmobilpayParseException;
 use Maviance\Smobilpay\Http\HttpTransport;
 use Maviance\Smobilpay\Http\QueryParams;
 use Maviance\Smobilpay\Model\CustomerAccount;
@@ -44,7 +45,11 @@ final class AccountValidationApi
                 ->add('serviceNumber', $serviceNumber),
         );
 
-        return trim($body) === 'true';
+        return match (trim($body)) {
+            'true', '"true"' => true,
+            'false', '"false"' => false,
+            default => throw new SmobilpayParseException('verifyServiceNumber: response is not a JSON boolean'),
+        };
     }
 
     /**
