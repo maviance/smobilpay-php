@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Maviance\Smobilpay\Http;
 
+use Closure;
 use Maviance\Smobilpay\Auth\OAuth2TokenManager;
 use Maviance\Smobilpay\Exception\SmobilpayApiException;
 use Maviance\Smobilpay\Exception\SmobilpayTransportException;
@@ -124,9 +125,9 @@ final class HttpTransport
      * is bounded to one attempt; a persistent 401 still throws
      * {@see SmobilpayApiException}.
      *
-     * @param \Closure(): \Psr\Http\Message\RequestInterface $buildRequest
+     * @param Closure(): \Psr\Http\Message\RequestInterface $buildRequest
      */
-    private function execute(\Closure $buildRequest): string
+    private function execute(Closure $buildRequest): string
     {
         $response = $this->send($buildRequest());
         if ($response->getStatusCode() === 401) {

@@ -6,5 +6,5 @@ parameters:
     excludePaths:
         analyseAndScan:
             - vendor
-            - .phpunit.cache
+            - .phpunit.cache (?)
     treatPhpDocTypesAsCertain: false

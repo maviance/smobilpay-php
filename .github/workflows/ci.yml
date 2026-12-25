@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.2', '8.3', '8.4']
+        php: ['8.2', '8.3', '8.4', '8.5']
         deps: [highest, lowest]
     steps:
       - uses: actions/checkout@v4
@@ -53,17 +53,17 @@ jobs:
 
       - name: PHP-CS-Fixer (PSR-12)
         run: vendor/bin/php-cs-fixer fix --dry-run --diff
-        if: matrix.php == '8.2' && matrix.deps == 'highest'
+        if: contains(fromJSON('["8.2", "8.4"]'), matrix.php) && matrix.deps == 'highest'
 
       - name: PHPStan (level 8)
         run: vendor/bin/phpstan analyse --memory-limit=512M --no-progress
-        if: matrix.php == '8.2' && matrix.deps == 'highest'
+        if: contains(fromJSON('["8.2", "8.4"]'), matrix.php) && matrix.deps == 'highest'
 
       - name: PHPUnit
         run: vendor/bin/phpunit --colors=always
 
       - name: Coverage gate (>=80% lines on src/ excl. src/Model)
-        if: matrix.php == '8.2' && matrix.deps == 'highest'
+        if: contains(fromJSON('["8.2", "8.4"]'), matrix.php) && matrix.deps == 'highest'
         run: |
           vendor/bin/phpunit --coverage-clover=coverage.xml
           php -r '
@@ -80,7 +80,7 @@ jobs:
           '
 
       - name: Smoke test (offline mode)
-        if: matrix.php == '8.2' && matrix.deps == 'highest'
+        if: contains(fromJSON('["8.2", "8.4"]'), matrix.php) && matrix.deps == 'highest'
         run: |
           cp smoke-test.example.json smoke-test.json
           bin/smoke-test --offline --strip-volatile
