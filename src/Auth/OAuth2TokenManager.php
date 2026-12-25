@@ -17,6 +17,7 @@ use Psr\Http\Message\RequestFactoryInterface;
 use Psr\Http\Message\StreamFactoryInterface;
 use Psr\SimpleCache\CacheInterface;
 use Psr\SimpleCache\InvalidArgumentException as PsrCacheException;
+use SensitiveParameter;
 use Throwable;
 
 /**
@@ -62,30 +63,23 @@ final class OAuth2TokenManager
      */
     public function accessToken(): string
     {
-        $now = $this->clock->now();
-        $skew = $this->config->tokenRefreshSkewInterval();
-
-        if ($this->current !== null && !$this->current->isExpired($now, $skew)) {
-            return $this->current->accessToken;
-        }
-
-        if ($this->cache !== null) {
-            $fromCache = $this->readCache();
-            if ($fromCache !== null && !$fromCache->isExpired($now, $skew)) {
-                $this->current = $fromCache;
-
-                return $fromCache->accessToken;
-            }
-        }
-
-        return $this->mintAndStore();
+        return $this->cachedValidToken()->accessToken ?? $this->mintAndStore();
     }
 
     /**
      * Forces a fresh mint, discarding any cached token (in-memory + PSR-16).
+     *
+     * Pass the token the server rejected to mint only when neither cache holds
+     * a different valid token, e.g. one another process has minted meanwhile.
      */
-    public function refresh(): string
+    public function refresh(#[SensitiveParameter] ?string $rejectedToken = null): string
     {
+        if ($rejectedToken !== null) {
+            $other = $this->cachedValidToken($rejectedToken);
+            if ($other !== null) {
+                return $other->accessToken;
+            }
+        }
         $this->current = null;
         if ($this->cache !== null) {
             try {
@@ -105,6 +99,27 @@ final class OAuth2TokenManager
     public function cachedToken(): ?OAuth2Token
     {
         return $this->current;
+    }
+
+    private function cachedValidToken(#[SensitiveParameter] ?string $rejectedToken = null): ?OAuth2Token
+    {
+        $now = $this->clock->now();
+        $skew = $this->config->tokenRefreshSkewInterval();
+        $isValid = static fn (?OAuth2Token $token): bool => $token !== null
+            && $token->accessToken !== $rejectedToken
+            && !$token->isExpired($now, $skew);
+
+        if ($isValid($this->current)) {
+            return $this->current;
+        }
+        $fromCache = $this->readCache();
+        if ($isValid($fromCache)) {
+            $this->current = $fromCache;
+
+            return $fromCache;
+        }
+
+        return null;
     }
 
     private function mintAndStore(): string
@@ -157,10 +172,9 @@ final class OAuth2TokenManager
                 $status,
                 $oauthError,
                 \sprintf(
-                    'OAuth token mint failed (HTTP %d)%s%s',
+                    'OAuth token mint failed (HTTP %d)%s',
                     $status,
                     $oauthError !== null ? ", error={$oauthError}" : '',
-                    $body === '' ? '' : ": {$body}",
                 ),
             );
         }
@@ -168,7 +182,7 @@ final class OAuth2TokenManager
         return $this->parseTokenResponse($body, $issuedAt);
     }
 
-    private function parseTokenResponse(string $body, DateTimeImmutable $issuedAt): OAuth2Token
+    private function parseTokenResponse(#[SensitiveParameter] string $body, DateTimeImmutable $issuedAt): OAuth2Token
     {
         try {
             /** @var mixed $decoded */
@@ -196,24 +210,21 @@ final class OAuth2TokenManager
                 'OAuth token response missing required field "access_token"',
             );
         }
-        if (!isset($decoded['expires_in']) || !\is_int($decoded['expires_in'])) {
-            // Some servers return expires_in as a string; allow both.
-            if (isset($decoded['expires_in']) && \is_string($decoded['expires_in'])
-                && ctype_digit($decoded['expires_in'])) {
-                $decoded['expires_in'] = (int) $decoded['expires_in'];
-            } else {
-                throw new SmobilpayAuthException(
-                    200,
-                    null,
-                    'OAuth token response missing or invalid required field "expires_in"',
-                );
-            }
+        // Some servers return expires_in as a string; allow both.
+        $expiresIn = $decoded['expires_in'] ?? null;
+        // DateInterval takes at most 12 digits.
+        if (!is_numeric($expiresIn) || $expiresIn < 1 || $expiresIn >= 1e12) {
+            throw new SmobilpayAuthException(
+                200,
+                null,
+                'OAuth token response missing or invalid required field "expires_in"',
+            );
         }
         $tokenType = (isset($decoded['token_type']) && \is_string($decoded['token_type'])
             && $decoded['token_type'] !== '')
             ? $decoded['token_type']
             : self::DEFAULT_TOKEN_TYPE;
-        $expiresAt = $issuedAt->add(new DateInterval('PT' . $decoded['expires_in'] . 'S'));
+        $expiresAt = $issuedAt->add(new DateInterval('PT' . (int) $expiresIn . 'S'));
 
         return new OAuth2Token($decoded['access_token'], $tokenType, $expiresAt);
     }

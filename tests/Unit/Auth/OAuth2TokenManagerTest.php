@@ -12,6 +12,7 @@ use Maviance\Smobilpay\SmobilpayConfig;
 use Maviance\Smobilpay\Tests\Unit\FakeClock;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\Response;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Cache\Psr16Cache;
@@ -114,6 +115,33 @@ final class OAuth2TokenManagerTest extends TestCase
         self::assertSame(2, \count($http->getRequests()));
     }
 
+    public function testRefreshAfterRejectionReusesATokenMintedByAnotherProcess(): void
+    {
+        $http = new MockHttpClient();
+        $http->addResponse($this->tokenResponse());
+        $http->addResponse($this->tokenResponse());
+        $http->addResponse($this->tokenResponse());
+        $factory = new Psr17Factory();
+        $cache = new Psr16Cache(new ArrayAdapter());
+        $clock = new FakeClock(new DateTimeImmutable('2026-05-02T08:00:00Z'));
+
+        // Two workers share the PSR-16 cache and hold the same token.
+        $a = new OAuth2TokenManager($this->makeConfig(), $http, $factory, $factory, $clock, $cache);
+        $b = new OAuth2TokenManager($this->makeConfig(), $http, $factory, $factory, $clock, $cache);
+        $rejected = $a->accessToken();
+        self::assertSame($rejected, $b->accessToken());
+
+        $fresh = $a->refresh($rejected);
+        self::assertNotSame($rejected, $fresh);
+        self::assertSame($fresh, $b->refresh($rejected));
+        self::assertSame($fresh, $b->accessToken());
+        self::assertCount(2, $http->getRequests());
+
+        // A rejection of the fresh token itself mints again.
+        self::assertNotSame($fresh, $b->refresh($fresh));
+        self::assertCount(3, $http->getRequests());
+    }
+
     public function testPsr16CacheShortCircuitsAcrossManagerInstances(): void
     {
         $http = new MockHttpClient();
@@ -201,6 +229,73 @@ final class OAuth2TokenManagerTest extends TestCase
 
         $mgr = new OAuth2TokenManager($this->makeConfig(), $http, $factory, $factory, $clock);
         self::assertSame('abc', $mgr->accessToken());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function invalidExpiresIn(): array
+    {
+        return [
+            'zero'              => ['0'],
+            'negative'          => ['-3600'],
+            'zero string'       => ['"0"'],
+            'negative string'   => ['"-3600"'],
+            'fraction below 1'  => ['0.5'],
+            'empty string'      => ['""'],
+            'text'              => ['"soon"'],
+            'text with digits'  => ['"3600s"'],
+            'null'              => ['null'],
+            'boolean'           => ['true'],
+            'list'              => ['[3600]'],
+            'overflow'          => ['1e30'],
+            'overflow string'   => ['"99999999999999999999"'],
+        ];
+    }
+
+    #[DataProvider('invalidExpiresIn')]
+    public function testInvalidExpiresInThrows(string $json): void
+    {
+        $http = new MockHttpClient();
+        $http->addResponse($this->tokenResponse(body: '{"access_token":"abc","expires_in":' . $json . '}'));
+        $factory = new Psr17Factory();
+        $clock = new FakeClock(new DateTimeImmutable('2026-05-02T08:00:00Z'));
+
+        $mgr = new OAuth2TokenManager($this->makeConfig(), $http, $factory, $factory, $clock);
+        $this->expectException(SmobilpayAuthException::class);
+        $mgr->accessToken();
+    }
+
+    public function testFloatExpiresInIsAccepted(): void
+    {
+        $http = new MockHttpClient();
+        $http->addResponse($this->tokenResponse(body: '{"access_token":"abc","expires_in":3600.0}'));
+        $factory = new Psr17Factory();
+        $clock = new FakeClock(new DateTimeImmutable('2026-05-02T08:00:00Z'));
+
+        $mgr = new OAuth2TokenManager($this->makeConfig(), $http, $factory, $factory, $clock);
+        $mgr->accessToken();
+        self::assertSame('2026-05-02T09:00:00+00:00', $mgr->cachedToken()?->expiresAt->format(DATE_ATOM));
+    }
+
+    public function testErrorMessageDoesNotContainTheResponseBody(): void
+    {
+        $http = new MockHttpClient();
+        $http->addResponse(new Response(
+            401,
+            ['Content-Type' => 'application/json'],
+            '{"error":"invalid_client","error_description":"public-key-abcdef:secret-key-fedcba was rejected"}',
+        ));
+        $factory = new Psr17Factory();
+        $clock = new FakeClock(new DateTimeImmutable('2026-05-02T08:00:00Z'));
+
+        $mgr = new OAuth2TokenManager($this->makeConfig(), $http, $factory, $factory, $clock);
+        try {
+            $mgr->accessToken();
+            self::fail('Expected SmobilpayAuthException');
+        } catch (SmobilpayAuthException $e) {
+            self::assertSame('OAuth token mint failed (HTTP 401), error=invalid_client', $e->getMessage());
+        }
     }
 
     public function testMalformedJsonThrows(): void

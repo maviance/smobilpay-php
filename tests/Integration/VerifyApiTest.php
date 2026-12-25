@@ -39,6 +39,21 @@ final class VerifyApiTest extends ApiTestCase
         self::assertSame('3.0.0', $pong->version);
     }
 
+    public function testRetryAfter401UsesTheRefreshedTokenAndMintsOnce(): void
+    {
+        // The refreshed token lives shorter than the refresh skew, so asking the
+        // token manager again for the retry would mint a second time.
+        $this->http->addResponse(new Response(401));
+        $this->http->addResponse(new Response(200, [], '{"access_token":"refreshed","expires_in":10}'));
+        $this->http->addResponse($this->jsonFixture(200, 'ping.json'));
+
+        $this->client->verify()->ping();
+
+        // mint, ping(401), re-mint, ping(200)
+        self::assertCount(4, $this->http->getRequests());
+        self::assertSame('Bearer refreshed', $this->lastApiRequest()->getHeaderLine('Authorization'));
+    }
+
     public function testAccount(): void
     {
         $this->http->addResponse($this->jsonFixture(200, 'account.json'));

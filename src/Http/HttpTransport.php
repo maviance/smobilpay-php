@@ -15,6 +15,7 @@ use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestFactoryInterface;
 use Psr\Http\Message\StreamFactoryInterface;
 use Psr\Log\LoggerInterface;
+use SensitiveParameter;
 use Throwable;
 
 /**
@@ -59,7 +60,7 @@ final class HttpTransport
      */
     public function get(string $path, QueryParams $query, string|array $type): mixed
     {
-        $body = $this->execute(fn () => $this->buildAuthedRequest('GET', $path, $query));
+        $body = $this->execute(fn () => $this->buildRequest('GET', $path, $query));
 
         return $this->serializer->decode($body, $type);
     }
@@ -71,7 +72,7 @@ final class HttpTransport
      */
     public function getRaw(string $path, QueryParams $query): string
     {
-        return $this->execute(fn () => $this->buildAuthedRequest('GET', $path, $query));
+        return $this->execute(fn () => $this->buildRequest('GET', $path, $query));
     }
 
     /**
@@ -84,20 +85,18 @@ final class HttpTransport
     public function post(string $path, object $body, string|array $type): mixed
     {
         $json = $this->serializer->encode($body);
-        $responseBody = $this->execute(fn () => $this->buildAuthedRequest('POST', $path, QueryParams::of())
+        $responseBody = $this->execute(fn () => $this->buildRequest('POST', $path, QueryParams::of())
             ->withHeader(self::HEADER_CONTENT_TYPE, self::CONTENT_TYPE_JSON)
             ->withBody($this->streamFactory->createStream($json)));
 
         return $this->serializer->decode($responseBody, $type);
     }
 
-    private function buildAuthedRequest(string $method, string $path, QueryParams $query): \Psr\Http\Message\RequestInterface
+    private function buildRequest(string $method, string $path, QueryParams $query): \Psr\Http\Message\RequestInterface
     {
         $uri = $this->resolveUri($path, $query);
-        $bearer = $this->tokenManager->accessToken();
 
         return $this->requestFactory->createRequest($method, $uri)
-            ->withHeader(self::HEADER_AUTHORIZATION, 'Bearer ' . $bearer)
             ->withHeader(self::HEADER_API_VERSION, $this->config->apiVersion)
             ->withHeader(self::HEADER_ACCEPT, self::CONTENT_TYPE_JSON);
     }
@@ -119,7 +118,7 @@ final class HttpTransport
      * after forcing a token refresh.
      *
      * $buildRequest is a factory because the retry needs a fresh request: the
-     * body stream is single-use and the retry must carry the refreshed bearer.
+     * body stream is single-use.
      * A 401 is returned at the auth layer before any business logic runs, so a
      * single refresh-and-retry is safe even for non-idempotent POSTs. The retry
      * is bounded to one attempt; a persistent 401 still throws
@@ -129,10 +128,10 @@ final class HttpTransport
      */
     private function execute(Closure $buildRequest): string
     {
-        $response = $this->send($buildRequest());
+        $bearer = $this->tokenManager->accessToken();
+        $response = $this->send($buildRequest(), $bearer);
         if ($response->getStatusCode() === 401) {
-            $this->tokenManager->refresh();
-            $response = $this->send($buildRequest());
+            $response = $this->send($buildRequest(), $this->tokenManager->refresh($bearer));
         }
 
         $status = $response->getStatusCode();
@@ -153,14 +152,19 @@ final class HttpTransport
      * Performs a single HTTP attempt, mapping PSR-18 client failures to
      * {@see SmobilpayTransportException}.
      */
-    private function send(\Psr\Http\Message\RequestInterface $request): \Psr\Http\Message\ResponseInterface
-    {
+    private function send(
+        \Psr\Http\Message\RequestInterface $request,
+        #[SensitiveParameter]
+        string $bearer,
+    ): \Psr\Http\Message\ResponseInterface {
         $this->logger?->debug('smobilpay.http.request', [
             'method' => $request->getMethod(),
             'uri' => (string) $request->getUri(),
         ]);
         try {
-            return $this->httpClient->sendRequest($request);
+            return $this->httpClient->sendRequest(
+                $request->withHeader(self::HEADER_AUTHORIZATION, 'Bearer ' . $bearer),
+            );
         } catch (ClientExceptionInterface $e) {
             $this->logger?->warning('smobilpay.http.transport_error', ['error' => $e->getMessage()]);
 
