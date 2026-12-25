@@ -82,6 +82,8 @@ Notes:
 
 - The `baseUrl` no longer includes `/v2` — the client adds `/v2/...`
   per endpoint.
+- The `baseUrl` must be an `https://` URL; `http://` is accepted only for
+  `localhost`, `127.0.0.1` and `[::1]`.
 - The `x-api-version: 3.0.0` header is sent automatically on every
   call. Override via `$config->withApiVersion(...)` if you must.
 - The HMAC-era `'verify' => false` Guzzle hack should be a temporary
