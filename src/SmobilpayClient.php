@@ -32,7 +32,7 @@ use Psr\Http\Message\StreamFactoryInterface;
  * );
  *
  * // Pass your own PSR-18 client + PSR-17 factories — Guzzle satisfies both.
- * $http     = new \GuzzleHttp\Client();
+ * $http     = new \GuzzleHttp\Client(['timeout' => 30, 'allow_redirects' => false]);
  * $factory  = new \GuzzleHttp\Psr7\HttpFactory();
  * $client   = SmobilpayClient::create($config, $http, $factory, $factory);
  *
@@ -128,7 +128,8 @@ final class SmobilpayClient
      *
      * ```php
      * $factory = new \GuzzleHttp\Psr7\HttpFactory();
-     * $client  = SmobilpayClient::create($config, new \GuzzleHttp\Client(), $factory, $factory);
+     * $http    = new \GuzzleHttp\Client(['timeout' => 30, 'allow_redirects' => false]);
+     * $client  = SmobilpayClient::create($config, $http, $factory, $factory);
      * ```
      */
     public static function create(

@@ -64,6 +64,48 @@ composer require maviance/smobilpay-php symfony/http-client nyholm/psr7
 composer require maviance/smobilpay-php php-http/curl-client nyholm/psr7
 ```
 
+### Timeouts and redirects
+
+PSR-18 has no way to set a timeout or to turn redirects off, so the library
+cannot do it for you. Configure both on the HTTP client you pass in. The
+timeout must cover the whole exchange including the body, and redirects must
+stay off, because a followed redirect can send a payment request twice.
+The examples take the timeout from your `SmobilpayConfig`. A redirect then
+surfaces as `SmobilpayApiException` or `SmobilpayAuthException`, a timeout
+as `SmobilpayTransportException`.
+
+```php
+// Guzzle
+$factory = new \GuzzleHttp\Psr7\HttpFactory();
+$http    = new \GuzzleHttp\Client([
+    'timeout'         => $config->requestTimeoutSeconds,
+    'connect_timeout' => 10,
+    'allow_redirects' => false,
+]);
+
+// Symfony HttpClient + nyholm/psr7 (follows up to 20 redirects by default)
+$factory = new \Nyholm\Psr7\Factory\Psr17Factory();
+$http    = new \Symfony\Component\HttpClient\Psr18Client(
+    \Symfony\Component\HttpClient\HttpClient::create([
+        'max_duration'  => $config->requestTimeoutSeconds, // "timeout" is only the idle timeout
+        'max_redirects' => 0,
+    ]),
+    $factory,
+    $factory,
+);
+
+// php-http/curl-client + nyholm/psr7
+$factory = new \Nyholm\Psr7\Factory\Psr17Factory();
+$http    = new \Http\Client\Curl\Client($factory, $factory, [
+    CURLOPT_TIMEOUT        => $config->requestTimeoutSeconds,
+    CURLOPT_CONNECTTIMEOUT => 10,
+    CURLOPT_FOLLOWLOCATION => false,
+]);
+
+// Then, for each of them:
+$client = SmobilpayClient::create($config, $http, $factory, $factory);
+```
+
 ## Quick start
 
 The library exposes a single `SmobilpayClient` facade. Construct it once
@@ -85,7 +127,11 @@ $config = new SmobilpayConfig(
     secretKey: getenv('SMOBILPAY_SECRET_KEY'),
 );
 
-$http    = new GuzzleClient(['timeout' => 30, 'connect_timeout' => 10]);
+$http    = new GuzzleClient([
+    'timeout'         => $config->requestTimeoutSeconds,
+    'connect_timeout' => 10,
+    'allow_redirects' => false,
+]);
 $factory = new HttpFactory();
 
 $client = SmobilpayClient::create($config, $http, $factory, $factory);
@@ -110,7 +156,8 @@ The client handles token issuance for you:
 3. The token is reused until it is within `tokenRefreshSkewSeconds` of
    expiry (default: 30s); then a fresh one is minted automatically.
 
-To force a refresh (e.g. after a 401), call `$client->tokens()->refresh()`.
+On a 401 the client refreshes the token and retries the request once. To
+force a refresh yourself, call `$client->tokens()->refresh()`.
 
 ### Cross-request token caching
 
@@ -193,13 +240,17 @@ $quote = $client->initiate()->quote(
     new QuoteRequest(amount: 500, payItemId: $cashout->payItemId),
 );
 
-// 3. Confirm the collection
+// 3. Create a unique trid and store it with your order BEFORE you send the payment
+$trid = 'ORDER-' . bin2hex(random_bytes(12));
+$orders->saveTrid($orderId, $trid); // your own storage
+
+// 4. Confirm the collection
 $request = new CollectionRequest(
     quoteId:              $quote->quoteId,
     customerPhonenumber:  '237699999999',
     customerEmailaddress: 'customer@example.com',
     serviceNumber:        '2371122334455',     // required when service.isReqServiceNumber
-    trid:                 'ORDER-2026-05-02-0001', // optional caller-managed reference
+    trid:                 $trid,
     tag:                  'retail-front-desk',     // optional reporting tag (max 50 chars)
 );
 
@@ -207,10 +258,18 @@ $response = $client->confirm()->collect($request);
 echo "PTN:    {$response->ptn}\n";
 echo "Status: {$response->status->value}\n"; // PENDING on x-api-version 3.0.0
 
-// 4. Poll for final status by PTN
+// 5. Poll by PTN until the status is final
 $statuses = $client->verify()->verifyTransaction(ptn: $response->ptn);
-echo "Final status: {$statuses[0]->status->value}\n";
+echo "Current status: {$statuses[0]->status->value}\n";
 ```
+
+If the response is lost, unusable or late (connection error, timeout, HTTP 408
+or 5xx), the payment may still have been executed: look it up by its `trid`
+with `$client->verify()->verifyTransaction(trid: $trid)` instead of paying again.
+
+The statuses `PENDING`, `DEBITED`, `INPROCESS`, `UNDERINVESTIGATION` and
+`UNKNOWN` are not final, so keep polling `/v2/verifytx`. `UNKNOWN` stands for
+any status this client version does not know yet.
 
 ## Collection — bill payment
 
@@ -415,7 +474,9 @@ $client->verify()->historyByDateRange(
 );
 ```
 
-Combinations are rejected by the server with an error envelope.
+Combinations are rejected by the server with an error envelope. For the date
+range only the calendar dates count, each in the timezone of the object you
+pass; the time of day is ignored.
 
 ## Error handling
 
@@ -457,7 +518,7 @@ delivered to partners during onboarding.
 
 | Option                       | Default          | Notes                                                                                          |
 |------------------------------|------------------|------------------------------------------------------------------------------------------------|
-| `baseUrl`                    | required         | Issued during onboarding                                                                       |
+| `baseUrl`                    | required         | Issued during onboarding. Absolute `https://` URL without user info, query or fragment; `http://` only for `localhost`, `127.0.0.1` and `[::1]` |
 | `publicKey`                  | required         | Partner OAuth client identifier                                                                |
 | `secretKey`                  | required         | Partner OAuth client secret                                                                    |
 | `apiVersion`                 | `3.0.0`          | Value sent as `x-api-version` header                                                           |
@@ -472,7 +533,9 @@ delivered to partners during onboarding.
 
 `SmobilpayConfig` is `readonly`. Use the `withTokenCache()`,
 `withLogger()`, `withClock()`, `withApiVersion()`, or `withHttp()`
-methods to derive an immutable copy.
+methods to derive an immutable copy. `var_dump()`, `print_r()` and
+`json_encode()` mask the secret key and the bearer, and `serialize()` throws.
+`var_export()` cannot be masked, so do not use it on the config or the token.
 
 ## Smoke test
 

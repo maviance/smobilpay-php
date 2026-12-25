@@ -28,7 +28,12 @@ namespace is renamed from `Maviance\S3PApiClient\` to
   service groups: `masterdata()`, `accountValidation()`, `initiate()`,
   `confirm()`, `verify()`.
 - `Maviance\Smobilpay\SmobilpayConfig` — readonly DTO with named-args
-  constructor and immutable `with*()` derivations.
+  constructor and immutable `with*()` derivations. `baseUrl` must be an
+  absolute `https://` URL; `http://` is accepted only for `localhost`,
+  `127.0.0.1` and `[::1]`.
+- The secret key and the bearer are masked in `var_dump()`, `print_r()`,
+  `json_encode()` and stack traces, and `serialize()` of the config or the
+  token throws.
 - `Maviance\Smobilpay\Auth\OAuth2TokenManager` + `OAuth2Token` —
   OAuth 2.0 mint + in-memory cache + **optional PSR-16 cross-request
   cache** (e.g. APCu, Redis via any PSR-16 adapter).
@@ -36,10 +41,22 @@ namespace is renamed from `Maviance\S3PApiClient\` to
   with PSR-17 factories. Guzzle is suggested, never required.
 - `Maviance\Smobilpay\Http\JsonSerializer` — hand-rolled reflection
   encoder/decoder for `readonly` DTOs. `#[ListOf(...)]` attribute for
-  nested-list element typing.
+  nested-list element typing. A value of the wrong JSON type throws
+  `SmobilpayParseException` instead of being cast.
 - `Maviance\Smobilpay\Http\LenientDateParser` — date-tolerant parser;
   accepts ISO date / offset datetime / zoned / local datetime / instant
-  variants.
+  variants. A date-only value is midnight UTC, and a date that does not
+  exist throws `SmobilpayParseException`.
+- `PaymentStatusType` knows `PENDING`, `SUCCESS`, `ERRORED`, `REVERSED`,
+  `DEBITED`, `INPROCESS`, `UNDERINVESTIGATION` and `ERROREDREFUNDED`. Any
+  other value decodes to `UNKNOWN`, which is not final.
+- `collect()` never returns a response without a `ptn`. For an unusable
+  response, HTTP 408 or HTTP 5xx the exception message says that the payment
+  may have been executed and to check `/v2/verifytx` by `trid` first.
+- `verifyServiceNumber()` throws `SmobilpayParseException` when the response
+  is not a boolean.
+- `historyByDateRange()` uses the calendar dates of its arguments, whatever
+  their timezone.
 - 27 `readonly` model DTOs + 6 enums covering every partner-spec
   endpoint, including the new `GET /v2/validate` →
   `CustomerAccount` with tri-state `Status` enum
@@ -53,7 +70,7 @@ namespace is renamed from `Maviance\S3PApiClient\` to
   harness that reads a `smoke-test.json` config, emits one-line
   `RUN`/`PASS`/`SKIP`/`FAIL` headlines plus a full `(all fields)` dump
   of every parsed response DTO, and supports `--offline` (fixture
-  replay) and `--strip-volatile` (timestamp/UUID/JWT scrubbing for
+  replay) and `--strip-volatile` (timestamp/UUID/PTN scrubbing for
   reproducible diffs). Quote-only by default; every collection-bearing
   block (cashout, bill, topup, voucher, product, subscription, cashin)
   can opt in to a full `POST /v2/collectstd` + one-shot `/v2/verifytx`
@@ -84,7 +101,9 @@ namespace is renamed from `Maviance\S3PApiClient\` to
   single token refresh and retries the request once, instead of surfacing
   immediately as a `SmobilpayApiException`. Recovers from server-side token
   expiry, clock drift, and revocation that proactive (clock-based) refresh
-  cannot detect. Bounded to one retry (MPAY-30042).
+  cannot detect. Bounded to one retry (MPAY-30042). The retry sends exactly
+  the token the refresh returned. If the PSR-16 cache already holds a
+  different valid token, that one is used instead of minting again.
 
 ### Migration
 
