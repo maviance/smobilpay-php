@@ -10,6 +10,7 @@ use Maviance\Smobilpay\Exception\SmobilpayConfigException;
 use Maviance\Smobilpay\Http\SystemClock;
 use Maviance\Smobilpay\SmobilpayConfig;
 use Nyholm\Psr7\Factory\Psr17Factory;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Clock\ClockInterface;
 use Psr\Http\Client\ClientInterface;
@@ -44,10 +45,56 @@ final class SmobilpayConfigTest extends TestCase
         new SmobilpayConfig(baseUrl: '', publicKey: 'pk', secretKey: 'sk');
     }
 
-    public function testNonHttpBaseUrlRejected(): void
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function invalidBaseUrls(): array
+    {
+        return [
+            'http'                    => ['http://api.example.invalid'],
+            'http, localhost prefix'  => ['http://localhost.example.invalid'],
+            'http, other loopback'    => ['http://127.0.0.2'],
+            'http, private address'   => ['http://192.168.1.10'],
+            'other scheme'            => ['ftp://api.example.invalid'],
+            'no scheme'               => ['api.example.invalid'],
+            'scheme-relative'         => ['//api.example.invalid'],
+            'no host'                 => ['https://'],
+            'no host, path only'      => ['https:/v2'],
+            'user info'               => ['https://user:pw@api.example.invalid'],
+            'user name only'          => ['https://user@api.example.invalid'],
+            'localhost as user info'  => ['http://localhost@api.example.invalid'],
+            'query'                   => ['https://api.example.invalid?a=b'],
+            'empty query'             => ['https://api.example.invalid?'],
+            'fragment'                => ['https://api.example.invalid#top'],
+        ];
+    }
+
+    #[DataProvider('invalidBaseUrls')]
+    public function testInvalidBaseUrlRejected(string $baseUrl): void
     {
         $this->expectException(SmobilpayConfigException::class);
-        new SmobilpayConfig(baseUrl: 'ftp://api.example.invalid', publicKey: 'pk', secretKey: 'sk');
+        new SmobilpayConfig(baseUrl: $baseUrl, publicKey: 'pk', secretKey: 'sk');
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function validBaseUrls(): array
+    {
+        return [
+            'https'                 => ['https://api.example.invalid'],
+            'https, upper case'     => ['HTTPS://API.EXAMPLE.INVALID'],
+            'https, port and path'  => ['https://api.example.invalid:8443/s3p/'],
+            'http, localhost'       => ['http://localhost:8080'],
+            'http, IPv4 loopback'   => ['http://127.0.0.1:8080'],
+            'http, IPv6 loopback'   => ['http://[::1]:8080'],
+        ];
+    }
+
+    #[DataProvider('validBaseUrls')]
+    public function testValidBaseUrlAccepted(string $baseUrl): void
+    {
+        self::assertSame($baseUrl, (new SmobilpayConfig(baseUrl: $baseUrl, publicKey: 'pk', secretKey: 'sk'))->baseUrl);
     }
 
     public function testEmptyPublicKeyRejected(): void

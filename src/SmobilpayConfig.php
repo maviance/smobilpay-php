@@ -62,11 +62,17 @@ final readonly class SmobilpayConfig
         if ($baseUrl === '') {
             throw new SmobilpayConfigException('SmobilpayConfig: baseUrl is required');
         }
-        if (!preg_match('#^https?://#i', $baseUrl)) {
-            throw new SmobilpayConfigException(\sprintf(
-                'SmobilpayConfig: baseUrl must start with http:// or https://, got "%s"',
-                $baseUrl,
-            ));
+        // The secret key goes to this address, so plain http is for local tests only.
+        $url = parse_url($baseUrl) ?: [];
+        $scheme = strtolower($url['scheme'] ?? '');
+        $isLocal = \in_array(strtolower($url['host'] ?? ''), ['localhost', '127.0.0.1', '[::1]'], true);
+        if (!isset($url['host'])
+            || !($scheme === 'https' || ($scheme === 'http' && $isLocal))
+            || isset($url['user']) || isset($url['query']) || isset($url['fragment'])) {
+            throw new SmobilpayConfigException(
+                'SmobilpayConfig: baseUrl must be an absolute https:// URL without user info, query or fragment '
+                . '(http:// is allowed only for localhost, 127.0.0.1 and [::1])',
+            );
         }
         if ($publicKey === '') {
             throw new SmobilpayConfigException('SmobilpayConfig: publicKey is required');
