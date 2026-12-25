@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Maviance\Smobilpay\Api;
 
+use Maviance\Smobilpay\Exception\SmobilpayApiException;
+use Maviance\Smobilpay\Exception\SmobilpayParseException;
 use Maviance\Smobilpay\Http\HttpTransport;
 use Maviance\Smobilpay\Model\CollectionRequest;
 use Maviance\Smobilpay\Model\CollectionResponse;
@@ -14,6 +16,9 @@ use Maviance\Smobilpay\Model\CollectionResponse;
  */
 final class ConfirmApi
 {
+    private const MAY_BE_EXECUTED =
+        'The payment may have been executed, check /v2/verifytx by trid before paying again. ';
+
     public function __construct(private readonly HttpTransport $transport)
     {
     }
@@ -24,11 +29,28 @@ final class ConfirmApi
      *
      * An HTTP 498 response indicates the quote has expired; re-quote before
      * retrying.
+     *
+     * An HTTP 408 or 5xx, a transport error or an unusable response does not
+     * prove that the payment was rejected. Look it up by `trid` with
+     * {@see VerifyApi::verifyTransaction()} before paying again.
      */
     public function collect(CollectionRequest $request): CollectionResponse
     {
-        /** @var CollectionResponse $r */
-        $r = $this->transport->post('/v2/collectstd', $request, CollectionResponse::class);
+        try {
+            /** @var CollectionResponse $r */
+            $r = $this->transport->post('/v2/collectstd', $request, CollectionResponse::class);
+            if (trim($r->ptn) === '') {
+                throw new SmobilpayParseException('Field "ptn" of the collection response is blank');
+            }
+        } catch (SmobilpayApiException $e) {
+            // A gateway can time out after the core system executed the payment.
+            if ($e->httpStatus !== 408 && $e->httpStatus < 500) {
+                throw $e;
+            }
+            throw new SmobilpayApiException($e->httpStatus, $e->error, $e->rawBody, $e, self::MAY_BE_EXECUTED);
+        } catch (SmobilpayParseException $e) {
+            throw new SmobilpayParseException(self::MAY_BE_EXECUTED . $e->getMessage(), $e);
+        }
 
         return $r;
     }

@@ -23,8 +23,9 @@ final class SmobilpayApiException extends SmobilpayException
         public readonly ?ApiError $error,
         public readonly ?string $rawBody,
         ?Throwable $previous = null,
+        string $messagePrefix = '',
     ) {
-        parent::__construct(self::buildMessage($httpStatus, $error, $rawBody), $previous);
+        parent::__construct($messagePrefix . self::buildMessage($httpStatus, $error, $rawBody), $previous);
     }
 
     public function error(): ?ApiError

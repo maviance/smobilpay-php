@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Maviance\Smobilpay\Tests\Integration;
 
 use Maviance\Smobilpay\Exception\SmobilpayApiException;
+use Maviance\Smobilpay\Exception\SmobilpayParseException;
 use Maviance\Smobilpay\Model\CollectionRequest;
 use Maviance\Smobilpay\Model\CollectionResponse;
 use Maviance\Smobilpay\Model\PaymentStatusType;
 use Nyholm\Psr7\Response;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Uuid\Uuid;
 
 final class ConfirmApiTest extends ApiTestCase
@@ -63,6 +65,79 @@ final class ConfirmApiTest extends ApiTestCase
 
         self::assertSame('PTN-202605020800001', $response->ptn);
         self::assertNull($response->payItemId);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function responsesWithoutPtn(): array
+    {
+        $rest = '"timestamp":"2026-05-02T08:34:12+00:00","status":"SUCCESS","payItemId":"PI-X"}';
+
+        return [
+            'empty body'   => [''],
+            'null'         => ['null'],
+            'empty object' => ['{}'],
+            'html'         => ['<html>OK</html>'],
+            'ptn missing'  => ['{' . $rest],
+            'ptn null'     => ['{"ptn":null,' . $rest],
+            'ptn empty'    => ['{"ptn":"",' . $rest],
+            'ptn blank'    => ['{"ptn":"  ",' . $rest],
+        ];
+    }
+
+    #[DataProvider('responsesWithoutPtn')]
+    public function testCollectWithoutPtnIsNeverASuccess(string $body): void
+    {
+        $this->http->addResponse(new Response(200, [], $body));
+        $this->expectException(SmobilpayParseException::class);
+        $this->expectExceptionMessage('may have been executed, check /v2/verifytx by trid');
+        $this->client->confirm()->collect($this->collectionRequest());
+    }
+
+    /**
+     * @return array<string, array{int, string, int|null}>
+     */
+    public static function uncertainErrors(): array
+    {
+        return [
+            '504 with html'     => [504, '<html><body>Gateway Time-out</body></html>', null],
+            '500 with envelope' => [500, '{"respCode":50001,"devMsg":"core failure"}', 50001],
+            '408 without body'  => [408, '', null],
+        ];
+    }
+
+    #[DataProvider('uncertainErrors')]
+    public function testCollectErrorThatDoesNotProveARejectionSaysSo(int $status, string $body, ?int $respCode): void
+    {
+        $this->http->addResponse(new Response($status, [], $body));
+        try {
+            $this->client->confirm()->collect($this->collectionRequest());
+            self::fail('Expected SmobilpayApiException');
+        } catch (SmobilpayApiException $e) {
+            self::assertSame($status, $e->httpStatus());
+            self::assertSame($respCode, $e->error()?->respCode);
+            self::assertSame($body, $e->rawBody());
+            self::assertStringContainsString('HTTP ' . $status, $e->getMessage());
+            self::assertStringContainsString(
+                'may have been executed, check /v2/verifytx by trid before paying again',
+                $e->getMessage(),
+            );
+        }
+    }
+
+    public function testCollectRejectionDoesNotSuggestAnExecutedPayment(): void
+    {
+        $this->http->addResponse(new Response(400, [], '{"respCode":40001,"devMsg":"invalid quoteId"}'));
+        try {
+            $this->client->confirm()->collect($this->collectionRequest());
+            self::fail('Expected SmobilpayApiException');
+        } catch (SmobilpayApiException $e) {
+            self::assertSame(
+                'Smobilpay API error (HTTP 400, respCode=40001): invalid quoteId',
+                $e->getMessage(),
+            );
+        }
     }
 
     public function testQuoteExpired498SurfacesAsApiException(): void
