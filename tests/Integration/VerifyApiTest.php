@@ -6,13 +6,18 @@ namespace Maviance\Smobilpay\Tests\Integration;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Http\Mock\Client as MockHttpClient;
 use Maviance\Smobilpay\Exception\SmobilpayConfigException;
+use Maviance\Smobilpay\Exception\SmobilpayTransportException;
 use Maviance\Smobilpay\Model\Account;
 use Maviance\Smobilpay\Model\PaymentStatus;
 use Maviance\Smobilpay\Model\PaymentStatusType;
 use Maviance\Smobilpay\Model\Ping;
+use Maviance\Smobilpay\SmobilpayClient;
 use Nyholm\Psr7\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Psr\Http\Message\StreamInterface;
+use RuntimeException;
 
 final class VerifyApiTest extends ApiTestCase
 {
@@ -37,6 +42,33 @@ final class VerifyApiTest extends ApiTestCase
         $this->assertApiRequest($this->lastApiRequest(), 'GET', '/v2/ping', '');
         self::assertInstanceOf(Ping::class, $pong);
         self::assertSame('3.0.0', $pong->version);
+    }
+
+    public function testFailedBodyReadSurfacesAsTransportException(): void
+    {
+        $this->http->addResponse($this->responseWithUnreadableBody());
+        $this->expectException(SmobilpayTransportException::class);
+        $this->client->verify()->ping();
+    }
+
+    public function testFailedTokenBodyReadSurfacesAsTransportException(): void
+    {
+        $http = new MockHttpClient();
+        $http->addResponse($this->responseWithUnreadableBody());
+        $client = SmobilpayClient::create($this->config, $http, $this->factory, $this->factory);
+        $this->expectException(SmobilpayTransportException::class);
+        $client->verify()->ping();
+    }
+
+    /**
+     * Symfony HttpClient reads the body lazily, so a timeout surfaces here.
+     */
+    private function responseWithUnreadableBody(): Response
+    {
+        $body = $this->createStub(StreamInterface::class);
+        $body->method('__toString')->willThrowException(new RuntimeException('Operation timed out'));
+
+        return new Response(200, [], $body);
     }
 
     public function testRetryAfter401UsesTheRefreshedTokenAndMintsOnce(): void

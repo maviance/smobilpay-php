@@ -15,6 +15,7 @@ use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestFactoryInterface;
 use Psr\Http\Message\StreamFactoryInterface;
 use Psr\Log\LoggerInterface;
+use RuntimeException;
 use SensitiveParameter;
 use Throwable;
 
@@ -135,7 +136,14 @@ final class HttpTransport
         }
 
         $status = $response->getStatusCode();
-        $body = (string) $response->getBody();
+        try {
+            $body = (string) $response->getBody();
+        } catch (RuntimeException $e) {
+            // Some clients read the body only now, so a timeout can surface here.
+            $this->logger?->warning('smobilpay.http.transport_error', ['error' => $e->getMessage()]);
+
+            throw new SmobilpayTransportException('HTTP transport error: ' . $e->getMessage(), null, $e);
+        }
         $this->logger?->debug('smobilpay.http.response', [
             'status' => $status,
             'body_len' => \strlen($body),

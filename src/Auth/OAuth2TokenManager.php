@@ -17,6 +17,7 @@ use Psr\Http\Message\RequestFactoryInterface;
 use Psr\Http\Message\StreamFactoryInterface;
 use Psr\SimpleCache\CacheInterface;
 use Psr\SimpleCache\InvalidArgumentException as PsrCacheException;
+use RuntimeException;
 use SensitiveParameter;
 use Throwable;
 
@@ -175,7 +176,11 @@ final class OAuth2TokenManager
         }
 
         $status = $response->getStatusCode();
-        $body = (string) $response->getBody();
+        try {
+            $body = (string) $response->getBody();
+        } catch (RuntimeException $e) {
+            throw new SmobilpayTransportException('OAuth token request failed: ' . $e->getMessage(), null, $e);
+        }
         if ($status < 200 || $status >= 300) {
             $oauthError = $this->tryReadOAuthErrorCode($body);
             throw new SmobilpayAuthException(

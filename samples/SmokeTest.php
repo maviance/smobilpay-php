@@ -922,7 +922,9 @@ final class SmokeTest
             // Try Symfony HttpClient -> PSR-18 adapter.
             if (class_exists('\\Symfony\\Component\\HttpClient\\Psr18Client')) {
                 /** @var \Psr\Http\Client\ClientInterface $client */
-                $client = new \Symfony\Component\HttpClient\Psr18Client();
+                $client = new \Symfony\Component\HttpClient\Psr18Client(
+                    \Symfony\Component\HttpClient\HttpClient::create(['max_duration' => 30, 'max_redirects' => 0]),
+                );
 
                 return [$client, $factory];
             }
