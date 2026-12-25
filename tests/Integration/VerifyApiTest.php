@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Maviance\Smobilpay\Tests\Integration;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use Maviance\Smobilpay\Exception\SmobilpayConfigException;
 use Maviance\Smobilpay\Model\Account;
 use Maviance\Smobilpay\Model\PaymentStatus;
@@ -158,6 +159,36 @@ final class VerifyApiTest extends ApiTestCase
         $query = $req->getUri()->getQuery();
         self::assertStringContainsString('timestamp_from=2026-04-25T00%3A00%3A00%2B00%3A00', $query);
         self::assertStringContainsString('timestamp_to=2026-05-02T23%3A59%3A59%2B00%3A00', $query);
+    }
+
+    public function testHistoryByDateRangeKeepsTheCallersCalendarDates(): void
+    {
+        $this->http->addResponse($this->jsonFixture(200, 'history.json'));
+        // Midnight in Douala (UTC+1) is still the previous day in UTC.
+        $douala = new DateTimeZone('Africa/Douala');
+        $this->client->verify()->historyByDateRange(
+            new DateTimeImmutable('2026-05-01', $douala),
+            new DateTimeImmutable('2026-05-31', $douala),
+        );
+
+        self::assertSame(
+            'timestamp_from=2026-05-01T00%3A00%3A00%2B00%3A00&timestamp_to=2026-05-31T23%3A59%3A59%2B00%3A00',
+            $this->lastApiRequest()->getUri()->getQuery(),
+        );
+    }
+
+    public function testHistoryByDateRangeAcceptsOneDayInAnyOrderOfTime(): void
+    {
+        $this->http->addResponse($this->jsonFixture(200, 'history.json'));
+        $this->client->verify()->historyByDateRange(
+            new DateTimeImmutable('2026-05-02T18:00:00+01:00'),
+            new DateTimeImmutable('2026-05-02T08:00:00+01:00'),
+        );
+
+        self::assertSame(
+            'timestamp_from=2026-05-02T00%3A00%3A00%2B00%3A00&timestamp_to=2026-05-02T23%3A59%3A59%2B00%3A00',
+            $this->lastApiRequest()->getUri()->getQuery(),
+        );
     }
 
     public function testHistoryByDateRangeRejectsReversedRange(): void

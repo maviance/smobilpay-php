@@ -26,12 +26,13 @@ use Throwable;
  *  - `YYYY-MM-DDTHH:MM:SS`                   — ISO local datetime (assumed UTC)
  *  - `YYYY-MM-DDTHH:MM:SS.uuuuuu[Z|±HH:MM]`  — fractional-second variants
  *
- * Null and blank input return `null`.
+ * Null and blank input return `null`. A date that does not exist, such as
+ * `2026-02-30`, throws {@see SmobilpayParseException}.
  */
 final class LenientDateParser
 {
     private const FORMATS = [
-        'Y-m-d',
+        '!Y-m-d', // "!" sets the time to midnight instead of now
         DateTimeInterface::ATOM,
         'Y-m-d\TH:i:sP',
         'Y-m-d\TH:i:s\Z',
@@ -54,19 +55,25 @@ final class LenientDateParser
         $utc = new DateTimeZone('UTC');
         foreach (self::FORMATS as $fmt) {
             $parsed = DateTimeImmutable::createFromFormat($fmt, $trimmed, $utc);
-            if ($parsed !== false) {
+            if ($parsed !== false && DateTimeImmutable::getLastErrors() === false) {
                 return $parsed;
             }
         }
         // Last-resort permissive parse — PHP's constructor handles common
         // ISO variants we may have missed in the explicit list.
         try {
-            return new DateTimeImmutable($trimmed, $utc);
+            $parsed = new DateTimeImmutable($trimmed, $utc);
         } catch (Throwable $e) {
             throw new SmobilpayParseException(
                 "Cannot parse date/time value: '{$trimmed}'",
                 $e,
             );
         }
+        // PHP only warns about a date that does not exist and rolls it over.
+        if (DateTimeImmutable::getLastErrors() !== false) {
+            throw new SmobilpayParseException("Cannot parse date/time value: '{$trimmed}'");
+        }
+
+        return $parsed;
     }
 }

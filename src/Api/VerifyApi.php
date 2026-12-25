@@ -117,21 +117,21 @@ final class VerifyApi
 
     /**
      * `GET /v2/historystd` by date range — search history by an inclusive
-     * date range. Both `$from` and `$to` are interpreted at UTC midnight
-     * and end-of-day respectively.
+     * date range. Only the calendar dates of `$from` and `$to` count, each
+     * in its own timezone; they are sent as UTC midnight and end-of-day.
      *
      * @return list<PaymentStatus>
      */
     public function historyByDateRange(DateTimeImmutable $from, DateTimeImmutable $to): array
     {
-        if ($to < $from) {
+        $utc = new DateTimeZone('UTC');
+        $fromAtMidnight = new DateTimeImmutable($from->format('Y-m-d'), $utc);
+        $toAtEndOfDay = new DateTimeImmutable($to->format('Y-m-d') . ' 23:59:59', $utc);
+        if ($toAtEndOfDay < $fromAtMidnight) {
             throw new SmobilpayConfigException(
                 'historyByDateRange: to date is before from date',
             );
         }
-        $utc = new DateTimeZone('UTC');
-        $fromAtMidnight = $from->setTimezone($utc)->setTime(0, 0, 0);
-        $toAtEndOfDay = $to->setTimezone($utc)->setTime(23, 59, 59);
 
         /** @var list<PaymentStatus> $r */
         $r = $this->transport->get(
