@@ -7,7 +7,7 @@ must satisfy a high quality bar.
 
 ```bash
 git clone <repository-url>
-cd smobilpay-php-client
+cd smobilpay-php
 composer install
 composer check          # lint + stan + test (the local pre-commit gate)
 ```

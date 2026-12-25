@@ -1,4 +1,4 @@
-# smobilpay-php-client
+# smobilpay-php
 
 PHP client library for the **Smobilpay partner API** (v3.2.0).
 
@@ -49,19 +49,19 @@ options:
 **With Guzzle** (recommended; Guzzle satisfies both PSR-18 and PSR-17):
 
 ```bash
-composer require maviance/smobilpay-php-client guzzlehttp/guzzle
+composer require maviance/smobilpay-php guzzlehttp/guzzle
 ```
 
 **With Symfony HttpClient + nyholm/psr7:**
 
 ```bash
-composer require maviance/smobilpay-php-client symfony/http-client nyholm/psr7
+composer require maviance/smobilpay-php symfony/http-client nyholm/psr7
 ```
 
 **With php-http/curl-client + nyholm/psr7** (smallest footprint):
 
 ```bash
-composer require maviance/smobilpay-php-client php-http/curl-client nyholm/psr7
+composer require maviance/smobilpay-php php-http/curl-client nyholm/psr7
 ```
 
 ## Quick start
@@ -530,8 +530,9 @@ composer check         # lint + stan + test (local pre-commit gate)
 composer smoke         # run the smoke-test harness (see above)
 ```
 
-CI exercises the matrix PHP 8.2 / 8.3 / 8.4 × `lowest` / `highest`
-Composer deps. The coverage gate fails the build below 80% line coverage
+CI exercises the matrix PHP 8.2 / 8.3 / 8.4 / 8.5 × `lowest` / `highest`
+Composer deps, and runs the lint, PHPStan, coverage and smoke-test gates
+on PHP 8.2 and 8.4. The coverage gate fails the build below 80% line coverage
 on `src/` (excluding `src/Model/`).
 
 ## License

@@ -1,8 +1,8 @@
-# Upgrading from `maviance/smobilpay-php` v2.x → `maviance/smobilpay-php-client` v3.x
+# Upgrading `maviance/smobilpay-php` from v2.x to v3.x
 
-This is a hard break — different package name, different namespace,
-OAuth 2.0 instead of HMAC. The packages can coexist in your
-`composer.json` during the migration window.
+This is a hard break: same package name, but a different namespace and
+OAuth 2.0 instead of HMAC. Composer installs only one version of a package,
+so v2.x and v3.x cannot be installed side by side in one project.
 
 ## 1. Get OAuth 2.0 credentials
 
@@ -17,7 +17,7 @@ HMAC signatures, so this step is required before any v3.x code can connect.
  {
    "require": {
 -    "maviance/smobilpay-php": "^2.2",
-+    "maviance/smobilpay-php-client": "^3.2",
++    "maviance/smobilpay-php": "^3.2",
 +    "guzzlehttp/guzzle": "^7.5"
    }
  }
@@ -31,12 +31,11 @@ one of:
 - `php-http/curl-client` + `nyholm/psr7`
 
 ```bash
-composer require maviance/smobilpay-php-client guzzlehttp/guzzle
-composer remove  maviance/smobilpay-php   # once all callers are migrated
+composer require maviance/smobilpay-php:^3.2 guzzlehttp/guzzle
 ```
 
-You can `composer require` both packages simultaneously while you
-migrate call sites one by one — there is no namespace collision.
+Migrate all call sites in the same change, because the v2 classes are gone
+once v3 is installed. Until you are ready, stay on `^2.2`.
 
 ## 3. Rewire client construction
 

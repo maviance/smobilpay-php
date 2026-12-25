@@ -1,5 +1,5 @@
 {
-    "name": "maviance/smobilpay-php-client",
+    "name": "maviance/smobilpay-php",
     "description": "PHP client library for the Smobilpay partner API (v3.2.0).",
     "type": "library",
     "license": "Apache-2.0",

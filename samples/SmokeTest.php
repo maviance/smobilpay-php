@@ -1041,7 +1041,7 @@ final class SmokeTest
     private static function printHelp(): void
     {
         echo <<<HELP
-            smoke-test — exercise the smobilpay-php-client against a real (or fixture-backed) partner env.
+            smoke-test — exercise the smobilpay-php client against a real (or fixture-backed) partner env.
 
             USAGE
               smoke-test [PATH] [--offline] [--strip-volatile]
