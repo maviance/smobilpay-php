@@ -69,7 +69,8 @@ namespace is renamed from `Maviance\S3PApiClient\` to
 - `bin/smoke-test` + `samples/SmokeTest.php` — 15-scenario smoke-test
   harness that reads a `smoke-test.json` config, emits one-line
   `RUN`/`PASS`/`SKIP`/`FAIL` headlines plus a full `(all fields)` dump
-  of every parsed response DTO, and supports `--offline` (fixture
+  of every parsed response DTO (voucher PINs appear as `REDACTED`), and
+  supports `--offline` (fixture
   replay) and `--strip-volatile` (timestamp/UUID/PTN scrubbing for
   reproducible diffs). Quote-only by default; every collection-bearing
   block (cashout, bill, topup, voucher, product, subscription, cashin)

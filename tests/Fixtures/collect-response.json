@@ -9,7 +9,7 @@
     "localCur": "XAF",
     "systemCur": "EUR",
     "trid": "ORDER-2026-05-02-0001",
-    "pin": null,
+    "pin": "4711-0815-2342",
     "status": "PENDING",
     "payItemId": "PI-ENEO-PREPAID-001",
     "payItemDescr": "Eneo prepaid token",

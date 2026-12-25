@@ -641,9 +641,6 @@ final class SmokeTest
         $this->detail("price (local):   {$response->priceLocalCur} {$response->localCur}");
         $this->detail("price (system):  {$response->priceSystemCur} {$response->systemCur}");
         $this->detail('timestamp:       ' . $response->timestamp->format(DATE_ATOM));
-        if ($response->pin !== null) {
-            $this->detail('pin:             ' . $response->pin);
-        }
         $this->dumpFields('CollectionResponse (all fields)', $response);
 
         if (!$this->offline) {
@@ -760,6 +757,10 @@ final class SmokeTest
         $maxKeyLen = max(array_map('strlen', array_keys($vars)));
         $pad = str_repeat('  ', $indent);
         foreach ($vars as $key => $value) {
+            // A voucher PIN can be redeemed like cash: show only that there is one.
+            if ($key === 'pin' && $value !== null && $value !== '') {
+                $value = 'REDACTED';
+            }
             $this->dumpKeyValue($pad . str_pad($key, $maxKeyLen), $value, $indent);
         }
     }

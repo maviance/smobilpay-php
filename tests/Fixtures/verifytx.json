@@ -12,7 +12,7 @@
         "priceSystemCur": 8.31,
         "localCur": "XAF",
         "systemCur": "EUR",
-        "pin": null,
+        "pin": "4711-0815-2342",
         "status": "SUCCESS",
         "payItemId": "PI-ENEO-PREPAID-001",
         "payItemDescr": "Eneo prepaid token",

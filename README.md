@@ -543,7 +543,7 @@ The library ships a `bin/smoke-test` harness that exercises every flow
 against a real partner environment. It reads a `smoke-test.json` config,
 runs 15 scenarios in a fixed order, and emits one-line
 `RUN`/`PASS`/`SKIP`/`FAIL` headlines plus a full `(all fields)` dump of
-every parsed response DTO:
+every parsed response DTO, with voucher PINs shown as `REDACTED`:
 
 ```bash
 cp smoke-test.example.json smoke-test.json
