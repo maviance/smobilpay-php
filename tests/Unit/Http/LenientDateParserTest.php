@@ -60,6 +60,7 @@ final class LenientDateParserTest extends TestCase
             'month 13'             => ['2026-13-01'],
             'datetime with offset' => ['2026-02-30T10:00:00+01:00'],
             'datetime with space'  => ['2026-02-30 10:00:00'],
+            'nul byte'             => ["2026-02-28\0T10:00:00Z"],
         ];
     }
 

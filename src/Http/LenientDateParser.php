@@ -53,15 +53,15 @@ final class LenientDateParser
         }
 
         $utc = new DateTimeZone('UTC');
-        foreach (self::FORMATS as $fmt) {
-            $parsed = DateTimeImmutable::createFromFormat($fmt, $trimmed, $utc);
-            if ($parsed !== false && DateTimeImmutable::getLastErrors() === false) {
-                return $parsed;
-            }
-        }
-        // Last-resort permissive parse — PHP's constructor handles common
-        // ISO variants we may have missed in the explicit list.
         try {
+            foreach (self::FORMATS as $fmt) {
+                $parsed = DateTimeImmutable::createFromFormat($fmt, $trimmed, $utc);
+                if ($parsed !== false && DateTimeImmutable::getLastErrors() === false) {
+                    return $parsed;
+                }
+            }
+            // Last-resort permissive parse — PHP's constructor handles common
+            // ISO variants we may have missed in the explicit list.
             $parsed = new DateTimeImmutable($trimmed, $utc);
         } catch (Throwable $e) {
             throw new SmobilpayParseException(
