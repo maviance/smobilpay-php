@@ -16,6 +16,8 @@ use Maviance\Smobilpay\Model\Ping;
 use Maviance\Smobilpay\SmobilpayClient;
 use Nyholm\Psr7\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\Cache\Psr16Cache;
 
 final class VerifyApiTest extends ApiTestCase
 {
@@ -71,6 +73,25 @@ final class VerifyApiTest extends ApiTestCase
         // mint, ping(401), re-mint, ping(200)
         self::assertCount(4, $this->http->getRequests());
         self::assertSame('Bearer refreshed', $this->lastApiRequest()->getHeaderLine('Authorization'));
+    }
+
+    public function testRetryAfter401UsesATokenMintedByAnotherProcess(): void
+    {
+        // Two workers share the PSR-16 cache.
+        $config = $this->config->withTokenCache(new Psr16Cache(new ArrayAdapter()));
+        $a = SmobilpayClient::create($config, $this->http, $this->factory, $this->factory);
+        $b = SmobilpayClient::create($config, $this->http, $this->factory, $this->factory);
+        $a->tokens()->accessToken();
+        $this->http->addResponse(new Response(200, [], '{"access_token":"minted-by-b","expires_in":3600}'));
+        $b->tokens()->refresh();
+
+        $this->http->addResponse(new Response(401));
+        $this->http->addResponse($this->jsonFixture(200, 'ping.json'));
+        $a->verify()->ping();
+
+        // mint by a, mint by b, ping(401), ping(200)
+        self::assertCount(4, $this->http->getRequests());
+        self::assertSame('Bearer minted-by-b', $this->lastApiRequest()->getHeaderLine('Authorization'));
     }
 
     public function testAccount(): void
