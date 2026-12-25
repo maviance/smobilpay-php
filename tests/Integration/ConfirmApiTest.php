@@ -4,17 +4,22 @@ declare(strict_types=1);
 
 namespace Maviance\Smobilpay\Tests\Integration;
 
+use Http\Client\Exception\NetworkException;
 use Maviance\Smobilpay\Exception\SmobilpayApiException;
 use Maviance\Smobilpay\Exception\SmobilpayParseException;
+use Maviance\Smobilpay\Exception\SmobilpayTransportException;
 use Maviance\Smobilpay\Model\CollectionRequest;
 use Maviance\Smobilpay\Model\CollectionResponse;
 use Maviance\Smobilpay\Model\PaymentStatusType;
+use Nyholm\Psr7\Request;
 use Nyholm\Psr7\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Uuid\Uuid;
 
 final class ConfirmApiTest extends ApiTestCase
 {
+    private const HINT = 'may have been executed, check /v2/verifytx by trid before paying again';
+
     private function collectionRequest(): CollectionRequest
     {
         return new CollectionRequest(
@@ -123,6 +128,83 @@ final class ConfirmApiTest extends ApiTestCase
                 'may have been executed, check /v2/verifytx by trid before paying again',
                 $e->getMessage(),
             );
+        }
+    }
+
+    public function testCollectWithABrokenConnectionSaysThePaymentMayHaveBeenExecuted(): void
+    {
+        $this->client->tokens()->accessToken();
+        $cause = new NetworkException('Connection reset', new Request('POST', 'https://api.example.invalid'));
+        $this->http->addException($cause);
+        try {
+            $this->client->confirm()->collect($this->collectionRequest());
+            self::fail('Expected SmobilpayTransportException');
+        } catch (SmobilpayTransportException $e) {
+            self::assertStringContainsString(self::HINT, $e->getMessage());
+            self::assertStringContainsString('Connection reset', $e->getMessage());
+            self::assertSame($cause, $e->psr18Exception());
+            self::assertSame($cause, $e->getPrevious());
+        }
+    }
+
+    public function testCollectWithAnUnreadableBodySaysThePaymentMayHaveBeenExecuted(): void
+    {
+        $this->http->addResponse($this->responseWithUnreadableBody());
+        $this->expectException(SmobilpayTransportException::class);
+        $this->expectExceptionMessage(self::HINT);
+        $this->client->confirm()->collect($this->collectionRequest());
+    }
+
+    public function testCollectWithAnInvalidDateSaysThePaymentMayHaveBeenExecuted(): void
+    {
+        $body = json_decode((string) $this->jsonFixture(200, 'collect-response.json')->getBody(), true);
+        \assert(\is_array($body));
+        $body['timestamp'] = "2026-05-02\0T08:34:12Z";
+        $this->http->addResponse(new Response(200, [], (string) json_encode($body)));
+        $this->expectException(SmobilpayParseException::class);
+        $this->expectExceptionMessage(self::HINT);
+        $this->client->confirm()->collect($this->collectionRequest());
+    }
+
+    public function testCollectWithoutATokenDoesNotSuggestAnExecutedPayment(): void
+    {
+        $this->http->addException(
+            new NetworkException('Connection refused', new Request('POST', 'https://api.example.invalid')),
+        );
+        try {
+            $this->client->confirm()->collect($this->collectionRequest());
+            self::fail('Expected SmobilpayTransportException');
+        } catch (SmobilpayTransportException $e) {
+            self::assertSame('OAuth token request failed: Connection refused', $e->getMessage());
+        }
+    }
+
+    public function testCollectWithAFailedTokenRefreshDoesNotSuggestAnExecutedPayment(): void
+    {
+        $this->http->addResponse(new Response(401));
+        $this->http->addResponse($this->responseWithUnreadableBody());
+        try {
+            $this->client->confirm()->collect($this->collectionRequest());
+            self::fail('Expected SmobilpayTransportException');
+        } catch (SmobilpayTransportException $e) {
+            self::assertSame('OAuth token request failed: Operation timed out', $e->getMessage());
+        }
+    }
+
+    public function testCollectThatCannotBeEncodedDoesNotSuggestAnExecutedPayment(): void
+    {
+        $request = new CollectionRequest(
+            quoteId: Uuid::fromString('0e1f7f4a-3b2c-4a8d-9d1f-1f5d2c3a4b6e'),
+            customerPhonenumber: '237699999999',
+            customerEmailaddress: 'customer@example.com',
+            customerName: "Ren\xE9", // Latin-1, not UTF-8
+        );
+        try {
+            $this->client->confirm()->collect($request);
+            self::fail('Expected SmobilpayParseException');
+        } catch (SmobilpayParseException $e) {
+            self::assertStringNotContainsString('executed', $e->getMessage());
+            self::assertSame([], $this->http->getRequests());
         }
     }
 

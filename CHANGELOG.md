@@ -50,7 +50,7 @@ namespace is renamed from `Maviance\S3PApiClient\` to
 - `PaymentStatusType` knows `PENDING`, `SUCCESS`, `ERRORED`, `REVERSED`,
   `DEBITED`, `INPROCESS`, `UNDERINVESTIGATION` and `ERROREDREFUNDED`. Any
   other value decodes to `UNKNOWN`, which is not final.
-- `collect()` never returns a response without a `ptn`. For an unusable
+- `collect()` never returns a response without a `ptn`. For a lost or unusable
   response, HTTP 408 or HTTP 5xx the exception message says that the payment
   may have been executed and to check `/v2/verifytx` by `trid` first.
 - `verifyServiceNumber()` throws `SmobilpayParseException` when the response

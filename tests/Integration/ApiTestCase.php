@@ -11,6 +11,7 @@ use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
+use Psr\Http\Message\StreamInterface;
 use RuntimeException;
 
 /**
@@ -68,6 +69,17 @@ abstract class ApiTestCase extends TestCase
             ['Content-Type' => 'application/json'],
             $body,
         );
+    }
+
+    /**
+     * Symfony HttpClient reads the body lazily, so a timeout surfaces here.
+     */
+    protected function responseWithUnreadableBody(): Response
+    {
+        $body = $this->createStub(StreamInterface::class);
+        $body->method('__toString')->willThrowException(new RuntimeException('Operation timed out'));
+
+        return new Response(200, [], $body);
     }
 
     /**

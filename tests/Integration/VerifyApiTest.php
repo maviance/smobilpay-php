@@ -16,8 +16,6 @@ use Maviance\Smobilpay\Model\Ping;
 use Maviance\Smobilpay\SmobilpayClient;
 use Nyholm\Psr7\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
-use Psr\Http\Message\StreamInterface;
-use RuntimeException;
 
 final class VerifyApiTest extends ApiTestCase
 {
@@ -58,17 +56,6 @@ final class VerifyApiTest extends ApiTestCase
         $client = SmobilpayClient::create($this->config, $http, $this->factory, $this->factory);
         $this->expectException(SmobilpayTransportException::class);
         $client->verify()->ping();
-    }
-
-    /**
-     * Symfony HttpClient reads the body lazily, so a timeout surfaces here.
-     */
-    private function responseWithUnreadableBody(): Response
-    {
-        $body = $this->createStub(StreamInterface::class);
-        $body->method('__toString')->willThrowException(new RuntimeException('Operation timed out'));
-
-        return new Response(200, [], $body);
     }
 
     public function testRetryAfter401UsesTheRefreshedTokenAndMintsOnce(): void

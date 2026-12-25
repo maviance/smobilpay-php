@@ -38,18 +38,23 @@ final class ConfirmApi
     {
         try {
             /** @var CollectionResponse $r */
-            $r = $this->transport->post('/v2/collectstd', $request, CollectionResponse::class);
-            if (trim($r->ptn) === '') {
-                throw new SmobilpayParseException('Field "ptn" of the collection response is blank');
-            }
+            $r = $this->transport->post(
+                '/v2/collectstd',
+                $request,
+                CollectionResponse::class,
+                self::MAY_BE_EXECUTED,
+            );
         } catch (SmobilpayApiException $e) {
             // A gateway can time out after the core system executed the payment.
             if ($e->httpStatus !== 408 && $e->httpStatus < 500) {
                 throw $e;
             }
             throw new SmobilpayApiException($e->httpStatus, $e->error, $e->rawBody, $e, self::MAY_BE_EXECUTED);
-        } catch (SmobilpayParseException $e) {
-            throw new SmobilpayParseException(self::MAY_BE_EXECUTED . $e->getMessage(), $e);
+        }
+        if (trim($r->ptn) === '') {
+            throw new SmobilpayParseException(
+                self::MAY_BE_EXECUTED . 'Field "ptn" of the collection response is blank',
+            );
         }
 
         return $r;

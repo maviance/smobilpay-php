@@ -7,6 +7,7 @@ namespace Maviance\Smobilpay\Http;
 use Closure;
 use Maviance\Smobilpay\Auth\OAuth2TokenManager;
 use Maviance\Smobilpay\Exception\SmobilpayApiException;
+use Maviance\Smobilpay\Exception\SmobilpayParseException;
 use Maviance\Smobilpay\Exception\SmobilpayTransportException;
 use Maviance\Smobilpay\Model\ApiError;
 use Maviance\Smobilpay\SmobilpayConfig;
@@ -79,18 +80,25 @@ final class HttpTransport
     /**
      * Authenticated POST with a JSON body.
      *
+     * `$lostAnswerHint` is put in front of the error message when the request
+     * was sent but its answer was lost or cannot be parsed.
+     *
      * @template T of object
      * @param class-string<T>|array{0: class-string<T>} $type
      * @return T|list<T>
      */
-    public function post(string $path, object $body, string|array $type): mixed
+    public function post(string $path, object $body, string|array $type, string $lostAnswerHint = ''): mixed
     {
         $json = $this->serializer->encode($body);
         $responseBody = $this->execute(fn () => $this->buildRequest('POST', $path, QueryParams::of())
             ->withHeader(self::HEADER_CONTENT_TYPE, self::CONTENT_TYPE_JSON)
-            ->withBody($this->streamFactory->createStream($json)));
+            ->withBody($this->streamFactory->createStream($json)), $lostAnswerHint);
 
-        return $this->serializer->decode($responseBody, $type);
+        try {
+            return $this->serializer->decode($responseBody, $type);
+        } catch (SmobilpayParseException $e) {
+            throw $lostAnswerHint === '' ? $e : new SmobilpayParseException($lostAnswerHint . $e->getMessage(), $e);
+        }
     }
 
     private function buildRequest(string $method, string $path, QueryParams $query): \Psr\Http\Message\RequestInterface
@@ -127,12 +135,12 @@ final class HttpTransport
      *
      * @param Closure(): \Psr\Http\Message\RequestInterface $buildRequest
      */
-    private function execute(Closure $buildRequest): string
+    private function execute(Closure $buildRequest, string $lostAnswerHint = ''): string
     {
         $bearer = $this->tokenManager->accessToken();
-        $response = $this->send($buildRequest(), $bearer);
+        $response = $this->send($buildRequest(), $bearer, $lostAnswerHint);
         if ($response->getStatusCode() === 401) {
-            $response = $this->send($buildRequest(), $this->tokenManager->refresh($bearer));
+            $response = $this->send($buildRequest(), $this->tokenManager->refresh($bearer), $lostAnswerHint);
         }
 
         $status = $response->getStatusCode();
@@ -142,7 +150,11 @@ final class HttpTransport
             // Some clients read the body only now, so a timeout can surface here.
             $this->logger?->warning('smobilpay.http.transport_error', ['error' => $e->getMessage()]);
 
-            throw new SmobilpayTransportException('HTTP transport error: ' . $e->getMessage(), null, $e);
+            throw new SmobilpayTransportException(
+                $lostAnswerHint . 'HTTP transport error: ' . $e->getMessage(),
+                null,
+                $e,
+            );
         }
         $this->logger?->debug('smobilpay.http.response', [
             'status' => $status,
@@ -164,6 +176,7 @@ final class HttpTransport
         \Psr\Http\Message\RequestInterface $request,
         #[SensitiveParameter]
         string $bearer,
+        string $lostAnswerHint,
     ): \Psr\Http\Message\ResponseInterface {
         $this->logger?->debug('smobilpay.http.request', [
             'method' => $request->getMethod(),
@@ -177,7 +190,7 @@ final class HttpTransport
             $this->logger?->warning('smobilpay.http.transport_error', ['error' => $e->getMessage()]);
 
             throw new SmobilpayTransportException(
-                'HTTP transport error: ' . $e->getMessage(),
+                $lostAnswerHint . 'HTTP transport error: ' . $e->getMessage(),
                 $e,
             );
         }
