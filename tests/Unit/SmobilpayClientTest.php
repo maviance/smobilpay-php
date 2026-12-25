@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Maviance\Smobilpay\Tests\Unit;
 
+use Http\Client\Exception\NetworkException;
 use Http\Mock\Client as MockHttpClient;
 use Maviance\Smobilpay\Api\AccountValidationApi;
 use Maviance\Smobilpay\Api\ConfirmApi;
@@ -12,12 +13,15 @@ use Maviance\Smobilpay\Api\MasterdataApi;
 use Maviance\Smobilpay\Api\VerifyApi;
 use Maviance\Smobilpay\Auth\OAuth2TokenManager;
 use Maviance\Smobilpay\Exception\SmobilpayConfigException;
+use Maviance\Smobilpay\Exception\SmobilpayTransportException;
 use Maviance\Smobilpay\SmobilpayClient;
 use Maviance\Smobilpay\SmobilpayConfig;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Client\ClientInterface;
+use Psr\Http\Message\RequestInterface;
+use Psr\Http\Message\ResponseInterface;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Cache\Psr16Cache;
 
@@ -78,6 +82,29 @@ final class SmobilpayClientTest extends TestCase
             self::assertStringNotContainsString('my-secret-key', $output);
             self::assertStringNotContainsString(base64_encode('pk:my-secret-key'), $output);
             self::assertStringNotContainsString('my-bearer', $output);
+        }
+    }
+
+    public function testDebugOutputOfATransportExceptionContainsNoCredentials(): void
+    {
+        $http = new class () implements ClientInterface {
+            public function sendRequest(RequestInterface $request): ResponseInterface
+            {
+                throw new NetworkException('Connection refused', $request);
+            }
+        };
+        $factory = new Psr17Factory();
+        $client = SmobilpayClient::create($this->baseConfig(), $http, $factory, $factory);
+        try {
+            $client->tokens()->accessToken();
+            self::fail('Expected SmobilpayTransportException');
+        } catch (SmobilpayTransportException $e) {
+            $basic = 'Basic ' . base64_encode('pk:sk');
+            self::assertInstanceOf(NetworkException::class, $e->getPrevious());
+            self::assertSame($basic, $e->getPrevious()->getRequest()->getHeaderLine('Authorization'));
+            $output = print_r($e, true);
+            self::assertFalse(str_contains($output, $basic), 'print_r() shows the credentials');
+            self::assertStringContainsString('OAuth token request failed: Connection refused', $output);
         }
     }
 

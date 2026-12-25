@@ -25,6 +25,21 @@ final class SmobilpayTransportException extends SmobilpayException
         parent::__construct($message, $previous ?? $psr18Exception);
     }
 
+    /**
+     * Leaves out the previous exception, whose request holds the credentials.
+     *
+     * @return array<string, mixed>
+     */
+    public function __debugInfo(): array
+    {
+        return [
+            'message' => $this->getMessage(),
+            'file' => $this->getFile(),
+            'line' => $this->getLine(),
+            'trace' => $this->getTraceAsString(),
+        ];
+    }
+
     public function psr18Exception(): ?ClientExceptionInterface
     {
         return $this->psr18Exception;

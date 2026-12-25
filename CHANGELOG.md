@@ -33,7 +33,9 @@ namespace is renamed from `Maviance\S3PApiClient\` to
   `127.0.0.1` and `[::1]`.
 - The secret key and the bearer are masked in `var_dump()`, `print_r()`,
   `json_encode()` and stack traces, and `serialize()` of the config or the
-  token throws.
+  token throws. A dump of `SmobilpayTransportException` leaves out the
+  previous PSR-18 exception, whose request holds them; `getPrevious()` still
+  returns it.
 - `Maviance\Smobilpay\Auth\OAuth2TokenManager` + `OAuth2Token` —
   OAuth 2.0 mint + in-memory cache + **optional PSR-16 cross-request
   cache** (e.g. APCu, Redis via any PSR-16 adapter).
