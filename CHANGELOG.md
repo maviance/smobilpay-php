@@ -5,23 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
-
-### Fixed
-
-- **Reactive OAuth 401 refresh.** A `401` on a secured request now forces a
-  single token refresh and retries the request once, instead of surfacing
-  immediately as a `SmobilpayApiException`. Recovers from server-side token
-  expiry, clock drift, and revocation that proactive (clock-based) refresh
-  cannot detect. Bounded to one retry (MPAY-30042).
-
-## [3.2.0] — 2026-05-27
+## [3.2.0] - 2026-12-25
 
 **Complete rewrite.** Aligned with the Smobilpay partner API spec
-v3.2.0. Package renamed from `maviance/smobilpay-php` to
-`maviance/smobilpay-php-client`; PHP namespace renamed from
-`Maviance\S3PApiClient\` to `Maviance\Smobilpay\`. There is no
-in-place upgrade path — see [UPGRADING.md](./UPGRADING.md).
+v3.2.0. The Composer package stays `maviance/smobilpay-php`; the PHP
+namespace is renamed from `Maviance\S3PApiClient\` to
+`Maviance\Smobilpay\`. There is no in-place upgrade path, see [UPGRADING.md](./UPGRADING.md).
 
 ### Removed (breaking)
 
@@ -74,7 +63,7 @@ in-place upgrade path — see [UPGRADING.md](./UPGRADING.md).
   serializer, date parser, query encoder, model invariants, exception
   payloads; integration tests for every API class using
   `php-http/mock-client` + JSON fixtures.
-- GitHub Actions CI: PHP 8.2 / 8.3 / 8.4 × Composer
+- GitHub Actions CI: PHP 8.2 / 8.3 / 8.4 / 8.5 × Composer
   `lowest`/`highest` matrix; lint, PHPStan level 8, PHPUnit,
   coverage ≥80% line on `src/` (excluding `src/Model/`), offline
   smoke-test self-check.
@@ -89,6 +78,14 @@ in-place upgrade path — see [UPGRADING.md](./UPGRADING.md).
   UUID + modern dev tools (PHPUnit 11, PHPStan 2, PHP-CS-Fixer 3.65)".
 - License retained: Apache-2.0.
 
+### Fixed
+
+- **Reactive OAuth 401 refresh.** A `401` on a secured request now forces a
+  single token refresh and retries the request once, instead of surfacing
+  immediately as a `SmobilpayApiException`. Recovers from server-side token
+  expiry, clock drift, and revocation that proactive (clock-based) refresh
+  cannot detect. Bounded to one retry (MPAY-30042).
+
 ### Migration
 
 See [UPGRADING.md](./UPGRADING.md) for a step-by-step recipe from
@@ -98,5 +95,5 @@ v2.x HMAC users to v3.x OAuth 2.0.
 
 ## [2.2.2] and earlier
 
-See git history. v2.x stays on Packagist as `maviance/smobilpay-php`
-for partners not yet ready to move to OAuth 2.0.
+See git history. Partners not yet ready to move to OAuth 2.0 stay on v2.x
+with `composer require maviance/smobilpay-php:^2.2`.
