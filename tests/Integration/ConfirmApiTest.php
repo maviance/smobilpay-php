@@ -8,10 +8,20 @@ use Maviance\Smobilpay\Exception\SmobilpayApiException;
 use Maviance\Smobilpay\Model\CollectionRequest;
 use Maviance\Smobilpay\Model\CollectionResponse;
 use Maviance\Smobilpay\Model\PaymentStatusType;
+use Nyholm\Psr7\Response;
 use Ramsey\Uuid\Uuid;
 
 final class ConfirmApiTest extends ApiTestCase
 {
+    private function collectionRequest(): CollectionRequest
+    {
+        return new CollectionRequest(
+            quoteId: Uuid::fromString('0e1f7f4a-3b2c-4a8d-9d1f-1f5d2c3a4b6e'),
+            customerPhonenumber: '237699999999',
+            customerEmailaddress: 'customer@example.com',
+        );
+    }
+
     public function testCollectPostsJsonAndHydratesResponse(): void
     {
         $this->http->addResponse($this->jsonFixture(200, 'collect-response.json'));
@@ -37,6 +47,22 @@ final class ConfirmApiTest extends ApiTestCase
         self::assertInstanceOf(CollectionResponse::class, $response);
         self::assertSame('PTN-202605020800001', $response->ptn);
         self::assertSame(PaymentStatusType::PENDING, $response->status);
+    }
+
+    /**
+     * The server sends null for these fields on payments that did go through.
+     */
+    public function testCollectAcceptsNullOptionalFields(): void
+    {
+        $body = json_decode((string) $this->jsonFixture(200, 'collect-response.json')->getBody(), true);
+        \assert(\is_array($body));
+        $body = array_merge($body, ['trid' => null, 'pin' => null, 'tag' => null, 'payItemId' => null]);
+        $this->http->addResponse(new Response(200, [], (string) json_encode($body)));
+
+        $response = $this->client->confirm()->collect($this->collectionRequest());
+
+        self::assertSame('PTN-202605020800001', $response->ptn);
+        self::assertNull($response->payItemId);
     }
 
     public function testQuoteExpired498SurfacesAsApiException(): void

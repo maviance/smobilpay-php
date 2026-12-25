@@ -32,7 +32,7 @@ final readonly class CollectionResponse
         public ?string $trid,
         public ?string $pin,
         public PaymentStatusType $status,
-        public string $payItemId,
+        public ?string $payItemId,
         public ?string $payItemDescr,
         public ?string $tag = null,
     ) {

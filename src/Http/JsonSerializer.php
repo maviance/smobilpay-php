@@ -8,6 +8,7 @@ use BackedEnum;
 use DateTimeImmutable;
 use DateTimeInterface;
 use Maviance\Smobilpay\Exception\SmobilpayParseException;
+use Maviance\Smobilpay\Model\PaymentStatusType;
 use Ramsey\Uuid\Uuid;
 use Ramsey\Uuid\UuidInterface;
 use ReflectionClass;
@@ -36,7 +37,8 @@ use Throwable;
  *    supports named arguments — so missing optional fields simply don't
  *    appear in the map (no positional drift).
  *  - Coerces primitives, recurses into typed object parameters.
- *  - {@see BackedEnum} → `Enum::from($value)` (must be a valid case).
+ *  - {@see BackedEnum} → `Enum::from($value)` (must be a valid case, except
+ *    that an unrecognized {@see PaymentStatusType} becomes `UNKNOWN`).
  *  - {@see DateTimeImmutable} → {@see LenientDateParser::parse()}.
  *  - {@see UuidInterface} → {@see Uuid::fromString()}.
  *  - `array` parameters with a {@see ListOf} attribute hydrate each element
@@ -231,9 +233,13 @@ final class JsonSerializer
         }
 
         if ($type instanceof ReflectionUnionType) {
-            // We only support union types of shape `Foo|null`. Reflection
-            // represents `?Foo` as a NamedType (with allowsNull=true) and
-            // `Foo|null` as a UnionType. Pick the first non-null branch.
+            // A value that already has one of the types stays as it is
+            // (e.g. `int|string|null`). Otherwise pick the first non-null branch.
+            foreach ($type->getTypes() as $sub) {
+                if ($sub instanceof ReflectionNamedType && $sub->getName() === get_debug_type($raw)) {
+                    return $raw;
+                }
+            }
             foreach ($type->getTypes() as $sub) {
                 if ($sub instanceof ReflectionNamedType && $sub->getName() !== 'null') {
                     return $this->coerceNamed($raw, $sub, $param, $owningClass);
@@ -283,7 +289,8 @@ final class JsonSerializer
                     get_debug_type($raw),
                 ));
             }
-            $candidate = $name::tryFrom($raw);
+            $candidate = $name::tryFrom((string) $raw)
+                ?? ($name === PaymentStatusType::class ? PaymentStatusType::UNKNOWN : null);
             if ($candidate === null) {
                 throw new SmobilpayParseException(\sprintf(
                     'Unknown enum value "%s" for %s on field "%s" of %s',
