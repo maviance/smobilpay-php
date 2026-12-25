@@ -36,7 +36,9 @@ use Throwable;
  *    invokes via `ReflectionClass::newInstanceArgs()` which, since PHP 8.0,
  *    supports named arguments — so missing optional fields simply don't
  *    appear in the map (no positional drift).
- *  - Coerces primitives, recurses into typed object parameters.
+ *  - Coerces primitives (numeric strings, `"true"`/`"false"`/`0`/`1`), recurses
+ *    into typed object parameters. Any other value of the wrong type throws
+ *    {@see SmobilpayParseException}.
  *  - {@see BackedEnum} → `Enum::from($value)` (must be a valid case, except
  *    that an unrecognized {@see PaymentStatusType} becomes `UNKNOWN`).
  *  - {@see DateTimeImmutable} → {@see LenientDateParser::parse()}.
@@ -67,7 +69,7 @@ final class JsonSerializer
         }
         try {
             /** @var mixed $decoded */
-            $decoded = json_decode($trimmed, true, 512, \JSON_THROW_ON_ERROR);
+            $decoded = json_decode($trimmed, false, 512, \JSON_THROW_ON_ERROR);
         } catch (Throwable $e) {
             throw new SmobilpayParseException(
                 'Response body is not valid JSON: ' . $e->getMessage(),
@@ -90,7 +92,7 @@ final class JsonSerializer
             /** @var list<T> $out */
             $out = [];
             foreach ($decoded as $i => $element) {
-                if (!\is_array($element)) {
+                if (!$element instanceof stdClass) {
                     throw new SmobilpayParseException(\sprintf(
                         'Expected object at index %d of %s list, got %s',
                         (int) $i,
@@ -98,22 +100,21 @@ final class JsonSerializer
                         get_debug_type($element),
                     ));
                 }
-                /** @var array<string, mixed> $element */
-                $out[] = $this->hydrate($elementClass, $element);
+                $out[] = $this->hydrate($elementClass, get_object_vars($element));
             }
 
             return $out;
         }
 
-        if (!\is_array($decoded)) {
+        if (!$decoded instanceof stdClass) {
             throw new SmobilpayParseException(\sprintf(
                 'Expected JSON object for %s, got %s',
                 $type,
                 get_debug_type($decoded),
             ));
         }
-        /** @var array<string, mixed> $decoded */
-        return $this->hydrate($type, $decoded);
+
+        return $this->hydrate($type, get_object_vars($decoded));
     }
 
     /**
@@ -269,14 +270,18 @@ final class JsonSerializer
 
         if ($type->isBuiltin()) {
             return match ($name) {
-                'int' => \is_int($raw) ? $raw : (int) $raw,
-                'float' => \is_float($raw) ? $raw : (float) (\is_int($raw) ? $raw : (string) $raw),
-                'bool' => (bool) $raw,
-                'string' => \is_string($raw) ? $raw : (string) $raw,
+                'int' => $this->isWholeNumber($raw) ? (int) $raw : null,
+                'float' => is_numeric($raw) ? (float) $raw : null,
+                'bool' => match ($raw) {
+                    true, 'true', 1, '1' => true,
+                    false, 'false', 0, '0' => false,
+                    default => null,
+                },
+                'string' => \is_scalar($raw) ? (string) $raw : null,
                 'array' => $this->coerceArray($raw, $param, $owningClass),
                 'mixed' => $raw,
                 default => $raw,
-            };
+            } ?? throw $this->wrongType($name, $raw, $param, $owningClass);
         }
 
         if (is_a($name, BackedEnum::class, true)) {
@@ -335,17 +340,47 @@ final class JsonSerializer
                 ));
             }
 
-            return Uuid::fromString($raw);
+            try {
+                return Uuid::fromString($raw);
+            } catch (Throwable $e) {
+                throw new SmobilpayParseException(\sprintf(
+                    'Malformed UUID for field "%s" of %s',
+                    $param->getName(),
+                    $owningClass,
+                ), $e);
+            }
         }
 
         // Nested object — recurse
-        if (\is_array($raw) && class_exists($name)) {
-            /** @var array<string, mixed> $raw */
+        if ($raw instanceof stdClass && class_exists($name)) {
             /** @var class-string $name */
-            return $this->hydrate($name, $raw);
+            return $this->hydrate($name, get_object_vars($raw));
         }
 
-        return $raw;
+        throw $this->wrongType('object', $raw, $param, $owningClass);
+    }
+
+    private function isWholeNumber(mixed $raw): bool
+    {
+        // An (int) cast would cut off a fraction and mangle out-of-range values.
+        return \is_int($raw) || (is_numeric($raw)
+            && floor((float) $raw) === (float) $raw
+            && abs((float) $raw) < 2 ** 63);
+    }
+
+    private function wrongType(
+        string $expected,
+        mixed $raw,
+        ReflectionParameter $param,
+        string $owningClass,
+    ): SmobilpayParseException {
+        return new SmobilpayParseException(\sprintf(
+            'Expected %s for field "%s" of %s, got %s',
+            $expected,
+            $param->getName(),
+            $owningClass,
+            get_debug_type($raw),
+        ));
     }
 
     /**
@@ -372,7 +407,7 @@ final class JsonSerializer
 
         $out = [];
         foreach ($raw as $i => $element) {
-            if (!\is_array($element)) {
+            if (!$element instanceof stdClass) {
                 throw new SmobilpayParseException(\sprintf(
                     'Expected object at index %d of #[ListOf(%s)] field "%s" on %s, got %s',
                     (int) $i,
@@ -382,8 +417,7 @@ final class JsonSerializer
                     get_debug_type($element),
                 ));
             }
-            /** @var array<string, mixed> $element */
-            $out[] = $this->hydrate($elementClass, $element);
+            $out[] = $this->hydrate($elementClass, get_object_vars($element));
         }
 
         return $out;
